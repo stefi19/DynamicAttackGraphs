@@ -111,18 +111,8 @@ and generates a finite proof on demand.
 
 ### Benchmark Plots
 
-The benchmark plots compare localized incremental updates against full
-recomputation after the same update.
-
-![Star topology speedup](docs/assets/star_speedup.png)
-
-![Chain topology speedup](docs/assets/chain_speedup.png)
-
-![Incremental update versus full recomputation](docs/assets/incremental_vs_recompute.png)
-
-![Layered enterprise update patterns](docs/assets/enterprise_update_patterns.png)
-
----
+See [the matched replay protocol](BENCHMARKS.md). Generate current SVG
+comparisons from per-epoch CSVs with `scripts/plot_trials.py`.
 
 ## Interactive Project Presentation
 
@@ -222,7 +212,6 @@ Dependencies:
 - Rust stable
 - Graphviz (`brew install graphviz` on macOS)
 - Python 3
-- matplotlib (`pip install matplotlib`)
 - LaTeX distribution with `latexmk` or `pdflatex`/`bibtex`
 
 ---

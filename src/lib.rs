@@ -13,6 +13,7 @@ pub mod provenance;
 pub mod queries;
 pub mod rules;
 pub mod schema;
+pub mod traces;
 pub mod updates;
 
 pub use benchmarks::*;

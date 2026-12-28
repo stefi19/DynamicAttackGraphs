@@ -1,239 +1,256 @@
-// Benchmark runner for the research paper
-// Run with: cargo run --release --example run_benchmarks
+//! One engine per invocation. Timed replay followed by untimed validation.
+use clap::{Parser, ValueEnum};
+use dynamic_attack_graphs::{traces::Trace, *};
+use std::{collections::BTreeSet, fs, io::Write, path::PathBuf, process::Command, time::Instant};
 
-use dynamic_attack_graphs::benchmarks::{
-    print_enterprise_benchmark_table, run_chain_benchmark, run_chain_random_cut_benchmark,
-    run_enterprise_benchmark, run_star_benchmark, write_benchmark_csv, BenchmarkCsvRow,
-    BenchmarkResults, EnterpriseScenarioConfig, RandomCutBenchmarkResults,
-};
-use std::fs::File;
-use std::path::PathBuf;
-
-fn main() {
-    let csv_path = parse_csv_path();
-    let mut csv_rows = Vec::new();
-
-    println!("==========================================================");
-    println!("  Dynamic Attack Graphs: Scalability Benchmark");
-    println!("  Measuring incremental vs full recomputation");
-    println!("==========================================================");
-    println!();
-
-    // PART 1: Star network benchmarks (fast - O(1) iterations)
-    // Good for demonstrating scalability with large N
-    println!("PART 1: Star Network Benchmarks (O(1) iteration depth)");
-    println!("--------------------------------------------------------");
-    let star_sizes = vec![50, 100, 200, 500, 1000];
-
-    let mut star_results = Vec::new();
-    for (index, &number_of_leaves) in star_sizes.iter().enumerate() {
-        println!(
-            "[{}/{}] Testing star with {} leaves...",
-            index + 1,
-            star_sizes.len(),
-            number_of_leaves
-        );
-        std::io::Write::flush(&mut std::io::stdout()).ok();
-
-        let result = run_star_benchmark(number_of_leaves);
-        result.print_summary();
-        csv_rows.push(BenchmarkCsvRow::from_star(number_of_leaves, &result));
-        star_results.push(result);
+#[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
+enum Mode {
+    Live,
+    Fresh,
+    Explicit,
+    Rebuild,
+}
+impl Mode {
+    fn cold(self) -> bool {
+        matches!(self, Self::Fresh | Self::Rebuild)
     }
-
-    // PART 2: Chain network benchmarks (slow - O(N) iterations)
-    // Shows worst-case convergence but still demonstrates incremental benefit
-    println!();
-    println!("PART 2: Chain Network Benchmarks (O(N) iteration depth)");
-    println!("--------------------------------------------------------");
-    println!("Note: Chain requires O(N) iterations - keeping sizes small.");
-    let chain_sizes = vec![10, 50, 100, 200];
-
-    let mut chain_results = Vec::new();
-    for (index, &number_of_nodes) in chain_sizes.iter().enumerate() {
-        println!(
-            "[{}/{}] Testing chain with {} nodes...",
-            index + 1,
-            chain_sizes.len(),
-            number_of_nodes
-        );
-        std::io::Write::flush(&mut std::io::stdout()).ok();
-
-        let result = run_chain_benchmark(number_of_nodes);
-        result.print_summary();
-        csv_rows.push(BenchmarkCsvRow::from_chain(&result));
-        chain_results.push(result);
-    }
-
-    // Print final tables for paper
-    println!();
-    println!("==========================================================");
-    println!("  RESULTS TABLES (for paper)");
-    println!("==========================================================");
-    println!();
-
-    println!("--- Star Network (scales to large N) ---");
-    print_markdown_table(&star_results);
-    println!();
-
-    println!("--- Chain Network (worst-case iteration depth) ---");
-    print_markdown_table(&chain_results);
-    println!();
-
-    // PART 3: Random Cut benchmark
-    // This shows average incremental update time across random cut positions
-    println!();
-    println!("PART 3: Chain Network Random Cut Benchmark");
-    println!("-------------------------------------------");
-    println!("For each size, we cut the chain at 100 random positions and average.");
-    println!("This shows that speedup depends on WHERE you cut the chain.");
-    println!();
-
-    let random_cut_sizes = vec![50, 100, 200, 500];
-    let iterations = 100;
-
-    let mut random_cut_results = Vec::new();
-    for (index, &number_of_nodes) in random_cut_sizes.iter().enumerate() {
-        println!(
-            "[{}/{}] Random cut test on chain with {} nodes ({} iterations)...",
-            index + 1,
-            random_cut_sizes.len(),
-            number_of_nodes,
-            iterations
-        );
-        std::io::Write::flush(&mut std::io::stdout()).ok();
-
-        let result = run_chain_random_cut_benchmark(number_of_nodes, iterations);
-        println!(
-            "  Initial: {:.2}ms, Avg Incr: {:.2}us (min: {:.2}us, max: {:.2}us), Speedup: {:.1}x",
-            result.initial_computation_time.as_secs_f64() * 1000.0,
-            result.average_incremental_time.as_secs_f64() * 1_000_000.0,
-            result.min_incremental_time.as_secs_f64() * 1_000_000.0,
-            result.max_incremental_time.as_secs_f64() * 1_000_000.0,
-            result.average_speedup
-        );
-        csv_rows.push(BenchmarkCsvRow::from_random_cut(number_of_nodes, &result));
-        random_cut_results.push(result);
-    }
-
-    println!();
-    println!("--- Random Cut Results (Chain) ---");
-    print_random_cut_markdown_table(&random_cut_results);
-    println!();
-
-    // PART 4: Layered enterprise benchmark
-    println!();
-    println!("PART 4: Layered Enterprise Network Benchmark");
-    println!("---------------------------------------------");
-    println!("Testing DMZ -> app -> database -> admin topology with realistic updates.");
-    println!();
-
-    let enterprise_results = run_enterprise_benchmark(EnterpriseScenarioConfig::default());
-    for result in &enterprise_results {
-        result.print_summary();
-        csv_rows.push(BenchmarkCsvRow::from_enterprise(result));
-    }
-
-    println!("--- Layered Enterprise Results ---");
-    print_enterprise_benchmark_table(&enterprise_results);
-    println!();
-
-    println!("--- LaTeX format (Star) ---");
-    print_latex_table(&star_results);
-
-    if let Some(path) = csv_path {
-        let mut file = File::create(&path).unwrap_or_else(|error| {
-            panic!(
-                "failed to create CSV output file {}: {error}",
-                path.display()
-            )
-        });
-        write_benchmark_csv(&mut file, &csv_rows).unwrap_or_else(|error| {
-            panic!(
-                "failed to write CSV output file {}: {error}",
-                path.display()
-            )
-        });
-        println!("CSV results written to {}", path.display());
+    fn provenance(self) -> bool {
+        !matches!(self, Self::Fresh | Self::Live)
     }
 }
+#[derive(Parser)]
+struct Args {
+    #[arg(long, value_enum, default_value = "explicit")]
+    engine: Mode,
+    #[arg(long, default_value = "mixed")]
+    topology: String,
+    #[arg(long, default_value_t = 4)]
+    size: usize,
+    #[arg(long, default_value_t = 40)]
+    steps: usize,
+    #[arg(long, default_value_t = 7)]
+    seed: u64,
+    #[arg(long, default_value_t = 1)]
+    repetitions: usize,
+    /// Request a delivered result every k epochs. Zero disables requests.
+    #[arg(long, default_value_t = 1)]
+    every: usize,
+    /// Deliver all applications instead of a single goal slice.
+    #[arg(long)]
+    full: bool,
+    #[arg(long, default_value = "trials.csv")]
+    csv: PathBuf,
+    /// Regenerate the trace and require byte equality with a previous trace.
+    #[arg(long)]
+    replay: Option<PathBuf>,
+}
 
-fn parse_csv_path() -> Option<PathBuf> {
-    let mut args = std::env::args().skip(1);
-    let mut csv_path = None;
+struct Subject {
+    engine: DifferentialEngine,
+    cold: Option<BaseFacts>,
+}
 
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--csv" => {
-                let path = args
-                    .next()
-                    .unwrap_or_else(|| panic!("--csv requires an output path"));
-                csv_path = Some(PathBuf::from(path));
-            }
-            "--help" | "-h" => {
-                println!("Usage: cargo run --release --example run_benchmarks -- [--csv PATH]");
-                std::process::exit(0);
-            }
-            other => panic!("unknown argument: {other}"),
+impl Subject {
+    fn new(mode: Mode, base: &BaseFacts) -> Self {
+        let mut engine = if mode.provenance() {
+            DifferentialEngine::new()
+        } else {
+            DifferentialEngine::facts_only()
+        };
+        engine.load_snapshot(base.clone());
+        Self {
+            engine,
+            cold: mode.cold().then(|| base.clone()),
         }
     }
-
-    csv_path
-}
-
-fn print_latex_table(results: &[BenchmarkResults]) {
-    println!("LaTeX table:");
-    println!("\\begin{{tabular}}{{|r|r|r|r|}}");
-    println!("\\hline");
-    println!("Nodes & Initial (ms) & Incremental ($\\mu$s) & Speedup \\\\");
-    println!("\\hline");
-    for r in results {
-        let initial_ms = r.initial_computation_time.as_secs_f64() * 1000.0;
-        let incremental_us = r.incremental_update_time.as_secs_f64() * 1_000_000.0;
-        println!(
-            "{} & {:.2} & {:.2} & {:.1}x \\\\",
-            r.number_of_nodes, initial_ms, incremental_us, r.speedup_factor
-        );
+    fn step(&mut self, ops: &[FactUpdate]) {
+        if let Some(b) = &mut self.cold {
+            b.apply_updates(ops);
+            self.engine.load_snapshot(b.clone());
+        } else {
+            self.engine.commit(ops).unwrap();
+        }
     }
-    println!("\\hline");
-    println!("\\end{{tabular}}");
-}
-
-fn print_markdown_table(results: &[BenchmarkResults]) {
-    println!("Markdown table:");
-    println!("| Nodes | Initial (ms) | Incremental (us) | Speedup |");
-    println!("|------:|-------------:|-----------------:|--------:|");
-    for r in results {
-        let initial_ms = r.initial_computation_time.as_secs_f64() * 1000.0;
-        let incremental_us = r.incremental_update_time.as_secs_f64() * 1_000_000.0;
-        println!(
-            "| {} | {:.2} | {:.2} | {:.1}x |",
-            r.number_of_nodes, initial_ms, incremental_us, r.speedup_factor
-        );
+    fn full(&self) -> BTreeSet<Grounding> {
+        self.engine.graph().unwrap().iter().cloned().collect()
+    }
+    fn query(&self, f: &Fact) -> BTreeSet<Grounding> {
+        self.engine.graph().unwrap().goal_slice(f)
     }
 }
 
-fn print_random_cut_markdown_table(results: &[RandomCutBenchmarkResults]) {
-    println!(
-        "| Nodes | Iterations | Initial (ms) | Avg Incr (us) | Min (us) | Max (us) | Speedup |"
-    );
-    println!(
-        "|------:|-----------:|-------------:|--------------:|---------:|---------:|--------:|"
-    );
-    for r in results {
-        let initial_ms = r.initial_computation_time.as_secs_f64() * 1000.0;
-        let avg_us = r.average_incremental_time.as_secs_f64() * 1_000_000.0;
-        let min_us = r.min_incremental_time.as_secs_f64() * 1_000_000.0;
-        let max_us = r.max_incremental_time.as_secs_f64() * 1_000_000.0;
-        println!(
-            "| {} | {} | {:.2} | {:.2} | {:.2} | {:.2} | {:.1}x |",
-            r.number_of_nodes,
-            r.number_of_iterations,
-            initial_ms,
-            avg_us,
-            min_us,
-            max_us,
-            r.average_speedup
-        );
+fn rss() -> Option<u64> {
+    let out = Command::new("ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output()
+        .ok()?;
+    Some(
+        std::str::from_utf8(&out.stdout)
+            .ok()?
+            .trim()
+            .parse::<u64>()
+            .ok()?
+            * 1024,
+    )
+}
+
+struct Sample {
+    update: u128,
+    query: Option<u128>,
+    rss: Option<u64>,
+}
+
+fn measure(args: &Args, t: &Trace) -> (u128, Vec<Sample>) {
+    let start = Instant::now();
+    let mut subject = Subject::new(args.engine, &t.base);
+    let setup = start.elapsed().as_nanos();
+    let mut rows = Vec::with_capacity(t.batches.len());
+    for (i, batch) in t.batches.iter().enumerate() {
+        let start = Instant::now();
+        subject.step(batch);
+        let update = start.elapsed().as_nanos();
+        let rss = rss();
+        let query = (args.every > 0 && (i + 1) % args.every == 0).then(|| {
+            let start = Instant::now();
+            if !args.engine.provenance() {
+                let ids = std::hint::black_box(subject.engine.snapshot().identities());
+                let ns = start.elapsed().as_nanos();
+                drop(ids);
+                ns
+            } else {
+                let delivered = std::hint::black_box(if args.full {
+                    subject.full()
+                } else {
+                    subject.query(&t.goal)
+                });
+                let ns = start.elapsed().as_nanos();
+                drop(delivered);
+                ns
+            }
+        });
+        rows.push(Sample { update, query, rss });
     }
+    (setup, rows)
+}
+
+// Independent backward closure by repeated full scans.
+fn goal_oracle(j: &BTreeSet<Grounding>, goal: &Fact) -> BTreeSet<Grounding> {
+    let mut needed = BTreeSet::from([goal.clone()]);
+    loop {
+        let n = needed.len();
+        for app in j {
+            if needed.contains(&app.head()) {
+                needed.extend(app.premises());
+            }
+        }
+        if n == needed.len() {
+            break;
+        }
+    }
+    j.iter()
+        .filter(|a| needed.contains(&a.head()))
+        .cloned()
+        .collect()
+}
+
+fn validate(args: &Args, t: &Trace) -> Vec<String> {
+    let mut subject = Subject::new(args.engine, &t.base);
+    let mut b = t.base.clone();
+    let mut inputs = BaseStore::from_snapshot(&b);
+    let (mut prev, mut old) = snapshot_oracle(&b);
+    let mut metrics = Vec::new();
+    for batch in &t.batches {
+        subject.step(batch);
+        b.apply_updates(batch);
+        let net = inputs
+            .apply(
+                &batch
+                    .iter()
+                    .cloned()
+                    .map(InputUpdate::from)
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap();
+        let (m, j) = snapshot_oracle(&b);
+        assert_eq!(subject.engine.snapshot(), &m);
+        let before = prev.identities();
+        let after = m.identities();
+        let dj = GraphDelta::between(&old, &j);
+        if args.engine.provenance() {
+            assert_eq!(subject.full(), j);
+            assert_eq!(subject.query(&t.goal), goal_oracle(&j, &t.goal));
+        }
+        let plus: BTreeSet<_> = after.difference(&before).cloned().collect();
+        let minus: BTreeSet<_> = before.difference(&after).cloned().collect();
+        if !args.engine.cold() {
+            let change = subject.engine.last_delta();
+            assert_eq!(change.added, plus);
+            assert_eq!(change.removed, minus);
+            if args.engine.provenance() {
+                assert_eq!(change.justifications, dj);
+            }
+        }
+        let d = diff_derived_facts(&prev, &m);
+        let access = d.changed_derived_facts
+            - d.changed_exec_code_facts
+            - d.changed_ownership_facts
+            - d.changed_goal_facts;
+        metrics.push(format!(
+            "{},{},{},{},{},{},{},{},{},{},{},{},{}",
+            batch.len(),
+            net.len(),
+            after.len(),
+            j.len(),
+            plus.len(),
+            minus.len(),
+            dj.added.len(),
+            dj.removed.len(),
+            access,
+            d.changed_exec_code_facts,
+            d.changed_ownership_facts,
+            d.changed_goal_facts,
+            d.affected_hosts
+        ));
+        (prev, old) = (m, j);
+    }
+    metrics
+}
+fn main() -> std::io::Result<()> {
+    let args = Args::parse();
+    assert!(args.steps > 0 && args.repetitions > 0);
+    let t = Trace::generate(&args.topology, args.size, args.steps, args.seed);
+    let trace = format!("{t:#?}");
+    if let Some(path) = &args.replay {
+        assert_eq!(fs::read_to_string(path)?, trace);
+    }
+    fs::write(args.csv.with_extension("trace"), trace)?;
+    let trials: Vec<_> = (0..args.repetitions).map(|_| measure(&args, &t)).collect();
+    let metrics = validate(&args, &t);
+    let product = if !args.engine.provenance() {
+        "membership"
+    } else if args.full {
+        "all"
+    } else {
+        "slice"
+    };
+    let mut out = fs::File::create(args.csv)?;
+    writeln!(out,"run_id,engine,product,topology,size,seed,every,epoch,setup_ns,update_ns,query_ns,rss_bytes,events,net_events,m,j,m_added,m_removed,j_added,j_removed,changed_access,changed_exec,changed_own,changed_goal,affected_hosts")?;
+    for (run, (setup, rows)) in trials.into_iter().enumerate() {
+        for (i, (row, work)) in rows.into_iter().zip(&metrics).enumerate() {
+            writeln!(
+                out,
+                "{run},{:?},{product},{},{},{},{},{},{setup},{},{},{},{work}",
+                args.engine,
+                args.topology,
+                args.size,
+                args.seed,
+                args.every,
+                i + 1,
+                row.update,
+                row.query.map(|n| n.to_string()).unwrap_or_default(),
+                row.rss.map(|n| n.to_string()).unwrap_or_default()
+            )?;
+        }
+    }
+    Ok(())
 }

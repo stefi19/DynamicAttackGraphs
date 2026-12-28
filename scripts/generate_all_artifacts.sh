@@ -20,16 +20,9 @@ require_command cargo "install Rust from https://rustup.rs"
 require_command dot "brew install graphviz"
 require_command python3 "install Python 3 from https://www.python.org"
 
-python3 - <<'PY'
-try:
-    import matplotlib  # noqa: F401
-except ImportError:
-    raise SystemExit("Missing dependency: matplotlib\nInstall it with: pip install matplotlib")
-PY
-
-cargo fmt
-cargo test
-cargo build
+cargo fmt --check
+cargo test --locked
+cargo build --locked
 
 cargo run --release --example graphviz_export
 dot -Tpng graph_initial.dot -o docs/assets/graph_initial.png
@@ -44,14 +37,10 @@ dot -Tpng explanation_goal.dot -o docs/assets/explanation_goal.png
 cp docs/assets/explanation_goal.png paper/figures/explanation_goal.png
 cp docs/assets/explanation_goal.png website/assets/explanation_goal.png
 
-cargo run --release --example run_benchmarks -- --csv docs/assets/benchmark_results.csv
-cp docs/assets/benchmark_results.csv website/assets/benchmark_results.csv
-
-python3 scripts/plot_benchmarks.py \
-  --csv docs/assets/benchmark_results.csv \
-  --out docs/assets \
-  --paper-out paper/figures \
-  --website-out website/assets
+for engine in live fresh explicit rebuild; do
+  cargo run --locked --release --example run_benchmarks -- --engine "$engine" --csv "docs/assets/$engine.csv"
+done
+python3 scripts/plot_trials.py docs/assets/trials.svg docs/assets/{live,fresh,explicit,rebuild}.csv
 
 cd paper
 if command -v latexmk >/dev/null 2>&1; then
@@ -60,7 +49,7 @@ else
   require_command pdflatex "install a LaTeX distribution, for example MacTeX on macOS"
   pdflatex -interaction=nonstopmode -halt-on-error main.tex
   if command -v bibtex >/dev/null 2>&1; then
-    bibtex main || true
+    bibtex main
   else
     echo "bibtex not found; continuing without bibliography rebuild." >&2
   fi

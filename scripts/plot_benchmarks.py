@@ -100,9 +100,10 @@ def plot_incremental_vs_recompute(
         save_and_copy(fig, out_dir / "incremental_vs_recompute.png", extra_outputs)
         return
 
+    filtered.sort(key=lambda row: (row['topology'], as_int(row, 'number_of_nodes')))
     labels = [
         f"{row['topology']}\n{row['number_of_nodes']} nodes"
-        for row in sorted(filtered, key=lambda row: (row["topology"], as_int(row, "number_of_nodes")))
+        for row in filtered
     ]
     incremental_ms = [as_float(row, "incremental_update_us") / 1000.0 for row in filtered]
     recompute_ms = [as_float(row, "full_recomputation_ms") for row in filtered]

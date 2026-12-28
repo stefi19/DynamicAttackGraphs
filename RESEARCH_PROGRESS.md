@@ -45,3 +45,11 @@ M3 landed in `151fff9`. `src/queries.rs` implements visited reverse closure, FIF
 60 tests passed including `tests/queries.rs`, which validates proof bodies against the oracle, a false goal, cyclic alternatives, unchanged ancestors and the CLI. Graphviz rendered both graph and delta SVGs on the enterprise fixture. Two unused example imports removed.
 
 Next, separate update-to-ready latency from query and delivery. Keep legacy runs isolated. Use one process per configuration to sample RSS (D6), replay an identical seeded trace, and check full results outside timed intervals. Distinguish membership-only, full graph and slice outputs.
+
+## M5 · Matched trace benchmarks
+
+M4 landed in `d14f73d`. `src/traces.rs` generates reversible workloads. `examples/run_benchmarks.rs` separates setup, readiness, delivery and RSS, then replays against full identities. `scripts/plot_trials.py` pairs epochs and plots raw results. The legacy runner is separate, and the historical plot label order is fixed. See [protocol](BENCHMARKS.md). 61 tests passed including 200-step reversibility per topology. The release pilot passed all replay checks and produced an SVG and [320 raw rows](research/results/m5.csv).
+
+macOS 26.6.2 arm64, rustc 1.92.0, locked release, seed 7, 10 epochs twice, every epoch queried, engine order live, fresh, explicit, rebuild. Median paired rebuild/explicit ratios including slice delivery were 3.548 (star 32), 0.898 (chain 24), 1.758 (mixed 4) and 3.879 (product 12). Explicit was slower on 10/20 chain epochs and 0/20 per other workload. Membership was also slower on 10/20 chain epochs. One seed, fixed order, shared machine, descriptive only. No causal inference or affected-node bound.
+
+Next, test distributivity (D8, D9) for the remote join. Maintain factors with indexed Rust updates from DD membership and normalized inputs. This avoids a second recursive computation and permits an indexed lazy control using the same inputs. Keep exact expansion optional. The chain result also warrants a fresh indexed traversal control in M8.
