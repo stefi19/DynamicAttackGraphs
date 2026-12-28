@@ -63,6 +63,12 @@ fn run_fact_file_scenario(cli: &Cli) -> Result<(), Box<dyn std::error::Error>> {
         None => Vec::new(),
     };
 
+    let mut store = dynamic_attack_graphs::BaseStore::from_snapshot(&scenario.into());
+    let mut scenario = InputScenario::default();
+    for key in store.members() {
+        scenario.push_fact(key.clone());
+    }
+    let updates = store.apply(&updates)?;
     if let Some(fact) = &cli.explain {
         println!("--explain is not implemented yet; requested fact: {fact}");
     }

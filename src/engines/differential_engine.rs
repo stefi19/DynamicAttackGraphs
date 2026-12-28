@@ -43,8 +43,8 @@ impl AttackGraphEngine for DifferentialEngine {
         self.facts = facts;
     }
 
-    fn apply_update(&mut self, update: FactUpdate) {
-        self.facts.apply_update(update);
+    fn try_apply_updates(&mut self, updates: &[FactUpdate]) -> Result<(), crate::UpdateError> {
+        self.facts.try_apply_updates(updates)
     }
 
     fn current_derived_facts(&self) -> DerivedFacts {

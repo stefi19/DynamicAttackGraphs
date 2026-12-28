@@ -50,18 +50,31 @@ pub struct EngineRunResult {
 pub trait AttackGraphEngine {
     fn name(&self) -> &'static str;
     fn load_snapshot(&mut self, facts: BaseFacts);
-    fn apply_update(&mut self, update: FactUpdate);
+    fn try_apply_updates(&mut self, updates: &[FactUpdate]) -> Result<(), crate::UpdateError>;
     fn current_derived_facts(&self) -> DerivedFacts;
 
+    fn apply_update(&mut self, update: FactUpdate) {
+        self.apply_updates(&[update]);
+    }
     fn apply_updates(&mut self, updates: &[FactUpdate]) {
-        for update in updates {
-            self.apply_update(update.clone());
-        }
+        self.try_apply_updates(updates).expect("invalid batch");
     }
 }
 
 impl BaseFacts {
     pub fn apply_update(&mut self, update: FactUpdate) {
+        self.apply_updates(&[update]);
+    }
+    pub fn try_apply_updates(&mut self, updates: &[FactUpdate]) -> Result<(), crate::UpdateError> {
+        let input: Vec<_> = updates.iter().cloned().map(Into::into).collect();
+        crate::BaseStore::from_snapshot(self).apply(&input)?;
+        for update in updates {
+            self.apply_validated(update.clone());
+        }
+        Ok(())
+    }
+
+    fn apply_validated(&mut self, update: FactUpdate) {
         match update {
             FactUpdate::InsertVulnerability(fact) => self.vulnerabilities.push(fact),
             FactUpdate::RemoveVulnerability(fact) => {
@@ -94,9 +107,7 @@ impl BaseFacts {
     }
 
     pub fn apply_updates(&mut self, updates: &[FactUpdate]) {
-        for update in updates {
-            self.apply_update(update.clone());
-        }
+        self.try_apply_updates(updates).expect("invalid batch");
     }
 }
 

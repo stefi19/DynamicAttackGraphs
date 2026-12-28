@@ -8,7 +8,7 @@ use crate::schema::{
     NetworkAccessRule, PrivilegeLevel, VulnerabilityRecord,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum InputFact {
     VulExists(VulnerabilityRecord),
     LocalVulExists(LocalVulnerabilityRecord),

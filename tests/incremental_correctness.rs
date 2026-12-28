@@ -191,7 +191,12 @@ fn apply_updates_to_facts(facts: &mut BaseFacts, updates: &[FactUpdate]) {
                 facts.vulnerabilities.push(vulnerability.clone());
             }
             FactUpdate::RemoveVulnerability(vulnerability) => {
-                facts.vulnerabilities.retain(|item| item != vulnerability);
+                let index = facts
+                    .vulnerabilities
+                    .iter()
+                    .position(|v| v == vulnerability)
+                    .unwrap();
+                facts.vulnerabilities.remove(index);
             }
             FactUpdate::InsertNetworkAccess(access) => {
                 facts.network_access.push(access.clone());

@@ -10,6 +10,7 @@ pub mod parser;
 pub mod provenance;
 pub mod rules;
 pub mod schema;
+pub mod updates;
 
 pub use benchmarks::*;
 pub use engine::*;
@@ -20,3 +21,4 @@ pub use parser::*;
 pub use provenance::*;
 pub use rules::*;
 pub use schema::*;
+pub use updates::*;
