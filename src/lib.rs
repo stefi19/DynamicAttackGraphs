@@ -14,6 +14,7 @@ pub mod provenance;
 pub mod queries;
 pub mod rules;
 pub mod schema;
+pub mod selective;
 pub mod traces;
 pub mod updates;
 
@@ -30,4 +31,5 @@ pub use provenance::*;
 pub use queries::*;
 pub use rules::*;
 pub use schema::*;
+pub use selective::*;
 pub use updates::*;

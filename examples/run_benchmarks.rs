@@ -11,6 +11,7 @@ enum Mode {
     Rebuild,
     Factorised,
     Indexed,
+    Selective,
 }
 impl Mode {
     fn cold(self) -> bool {
@@ -53,11 +54,16 @@ enum Subject {
         cold: Option<BaseFacts>,
     },
     Compact(CompactEngine),
+    Selective(SelectiveEngine),
 }
 
 impl Subject {
-    fn new(mode: Mode, base: &BaseFacts) -> Self {
+    fn new(mode: Mode, t: &Trace) -> Self {
+        let base = &t.base;
         let mut engine = match mode {
+            Mode::Selective => {
+                return Self::Selective(SelectiveEngine::new(base.clone(), [t.goal.clone()]))
+            }
             Mode::Factorised => return Self::Compact(CompactEngine::factorised(base.clone())),
             Mode::Indexed => return Self::Compact(CompactEngine::indexed(base.clone())),
             Mode::Live | Mode::Fresh => DifferentialEngine::facts_only(),
@@ -73,11 +79,13 @@ impl Subject {
         match self {
             Self::Dd { engine, .. } => engine,
             Self::Compact(c) => c.membership(),
+            Self::Selective(c) => c.membership(),
         }
     }
     fn step(&mut self, ops: &[FactUpdate]) {
         match self {
             Self::Compact(c) => c.commit(ops).unwrap(),
+            Self::Selective(c) => c.commit(ops).unwrap(),
             Self::Dd {
                 engine,
                 cold: Some(b),
@@ -93,12 +101,14 @@ impl Subject {
     fn full(&self) -> BTreeSet<Grounding> {
         match self {
             Self::Compact(c) => c.all(),
+            Self::Selective(_) => unreachable!("slice-only mode"),
             Self::Dd { engine, .. } => engine.graph().unwrap().iter().cloned().collect(),
         }
     }
     fn query(&self, f: &Fact) -> BTreeSet<Grounding> {
         match self {
             Self::Compact(c) => c.goal_slice(f),
+            Self::Selective(c) => c.goal_slice(f).unwrap(),
             Self::Dd { engine, .. } => engine.graph().unwrap().goal_slice(f),
         }
     }
@@ -127,7 +137,7 @@ struct Sample {
 
 fn measure(args: &Args, t: &Trace) -> (u128, Vec<Sample>) {
     let start = Instant::now();
-    let mut subject = Subject::new(args.engine, &t.base);
+    let mut subject = Subject::new(args.engine, t);
     let setup = start.elapsed().as_nanos();
     let mut rows = Vec::with_capacity(t.batches.len());
     for (i, batch) in t.batches.iter().enumerate() {
@@ -179,7 +189,7 @@ fn goal_oracle(j: &BTreeSet<Grounding>, goal: &Fact) -> BTreeSet<Grounding> {
 }
 
 fn validate(args: &Args, t: &Trace) -> Vec<String> {
-    let mut subject = Subject::new(args.engine, &t.base);
+    let mut subject = Subject::new(args.engine, t);
     let mut b = t.base.clone();
     let mut inputs = BaseStore::from_snapshot(&b);
     let (mut prev, mut old) = snapshot_oracle(&b);
@@ -202,7 +212,9 @@ fn validate(args: &Args, t: &Trace) -> Vec<String> {
         let after = m.identities();
         let dj = GraphDelta::between(&old, &j);
         if args.engine.provenance() {
-            assert_eq!(subject.full(), j);
+            if args.engine != Mode::Selective {
+                assert_eq!(subject.full(), j);
+            }
             assert_eq!(subject.query(&t.goal), goal_oracle(&j, &t.goal));
         }
         let plus: BTreeSet<_> = after.difference(&before).cloned().collect();
@@ -215,6 +227,11 @@ fn validate(args: &Args, t: &Trace) -> Vec<String> {
                 if let Some(f) = c.factors() {
                     assert_eq!(f.changes(), dj);
                 }
+            } else if let Subject::Selective(c) = &subject {
+                assert_eq!(
+                    c.changes(),
+                    &GraphDelta::between(&goal_oracle(&old, &t.goal), &goal_oracle(&j, &t.goal))
+                );
             } else if args.engine.provenance() {
                 assert_eq!(change.justifications, dj);
             }
@@ -246,6 +263,10 @@ fn validate(args: &Args, t: &Trace) -> Vec<String> {
 }
 fn main() -> std::io::Result<()> {
     let args = Args::parse();
+    assert!(
+        !(args.engine == Mode::Selective && args.full),
+        "selective mode only serves subscribed slices"
+    );
     assert!(args.steps > 0 && args.repetitions > 0);
     let t = Trace::generate(&args.topology, args.size, args.steps, args.seed);
     let trace = format!("{t:#?}");

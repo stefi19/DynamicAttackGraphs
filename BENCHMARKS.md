@@ -77,3 +77,30 @@ The full product test uses `--topology product --full` and two sizes, 2 and
 Compare retained factor slots analytically and process RSS empirically.
 Separate readiness from delivery. Indexed mode joins on request and does
 not supply change history.
+
+## Subscribed slices
+
+Use `--engine selective` and compare `explicit`, `factorised` and `indexed`
+on the same subscribed goal at `--every 1` and `--every 5`. Full graph
+delivery is unsupported by this mode. Query frequency controls delivery,
+while maintenance runs every epoch. The benchmark checks the union change
+against differences of scan-based slices, including false goals.
+
+`SelectiveEngine::new` subscribes to an arbitrary set of derived roots.
+`set_goals` replaces the set. `changes` is the signed change in the union
+from the last operation, including subscription changes. `goal_slice`
+distinguishes an unsubscribed goal from an empty answer. Shared heads have
+one cached bucket. Source indexes and full truth remain available.
+
+Correctness follows by case analysis on incoming rules. Access, Own and Goal
+have unique bodies determined by the head, so a change requires a head
+transition. Seed and local or remote record changes dirty their host.
+Effective access changes dirty the destination, including deny transitions.
+Any execution change conservatively dirties all execution buckets since it
+can create a new predecessor. Every new or dirty bucket is expanded from
+current indexes, including previously empty groups. Others have unchanged
+incoming applications by these cases. A visited traversal from all current
+roots thus finds exactly the new closure and discards unreachable cycles.
+This traverses the entire subscribed region every epoch. Dense demand
+can lose to reconstruction. A narrower trigger index would need to track
+potential joins with currently missing rows.
