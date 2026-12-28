@@ -1,0 +1,13 @@
+# Incremental provenance research log
+
+[Analysis and reference keys](RESEARCH_ANALYSIS.md) · [Roadmap](RESEARCH_ROADMAP.md)
+
+The analysis describes baseline `2164cea`. This log records changes since then. Implementation hashes appear after the corresponding commit is created. All tests are run with the locked dependencies and formatting checked at each commit. Timings are local observations.
+
+## Baseline and decisions
+
+Branch `research/incremental-provenance` created from `main` at `2164cea`. Baseline 51 tests passed. Existing warnings from Abomonation and two example imports. No new experimental claims.
+
+Following Motik et al. (M0), normalize explicit updates before evaluating rules. Keep counted occurrences to preserve remove-one semantics. Reject underflow atomically. Logical facts are set members. Preserve the existing privilege guards including None. Allow is inert and invalid in a deny-only update. Following Ou et al. (A4) and Bourgaux et al. (P8), use complete immediate ground applications as the finite output and compute a single finite tree separately. Full typed structural keys avoid allocation-order and hash-collision dependencies. The oracle enumerates bodies after closure, including ones whose heads were already true.
+
+Next up are input validation, regression fixtures and the independent oracle.
