@@ -4,6 +4,7 @@ use crate::{
     AttackGraphEngine, BaseFacts, BaseStore, DerivedFacts, Fact, FactUpdate, InputFact,
     InputUpdate, UpdateError,
 };
+use crate::{GraphDelta, Grounding, JustificationGraph};
 use differential_dataflow::input::Input;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
@@ -17,12 +18,14 @@ pub type Epoch = usize;
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct EpochDelta {
     pub epoch: Epoch,
+    pub justifications: GraphDelta,
     pub added: BTreeSet<Fact>,
     pub removed: BTreeSet<Fact>,
 }
 
 #[derive(Debug, Hash, PartialEq, Eq)]
 enum Row {
+    Support(Grounding),
     Access(EffectiveNetworkAccess),
     Exec(AttackerCodeExecution),
     Own(AttackerOwnsMachine),
@@ -50,7 +53,7 @@ impl Drop for Runtime {
 }
 
 impl Runtime {
-    fn start() -> Self {
+    fn start(explicit: bool) -> Self {
         let (send, commands) = sync_channel::<Vec<InputUpdate>>(1);
         let (reply, replies) = sync_channel(1);
         let commands = std::sync::Mutex::new(commands);
@@ -79,6 +82,10 @@ impl Runtime {
                                     })
                                     .probe_with(&mut probe);
                             }};
+                        }
+                        if explicit {
+                            let j = crate::justifications::applications(&e, &x, &g, &vs, &ls, &ss);
+                            observe!(j, Row::Support);
                         }
                         observe!(e, Row::Access);
                         observe!(x, Row::Exec);
@@ -129,6 +136,8 @@ pub struct DifferentialEngine {
     base: BaseStore,
     facts: DerivedFacts,
     last: EpochDelta,
+    facts_only: bool,
+    graph: JustificationGraph,
 }
 
 impl DifferentialEngine {
@@ -136,6 +145,15 @@ impl DifferentialEngine {
         Self::default()
     }
 
+    pub fn facts_only() -> Self {
+        Self {
+            facts_only: true,
+            ..Self::default()
+        }
+    }
+    pub fn graph(&self) -> Option<&JustificationGraph> {
+        (!self.facts_only).then_some(&self.graph)
+    }
     pub fn snapshot(&self) -> &DerivedFacts {
         &self.facts
     }
@@ -192,6 +210,15 @@ impl DifferentialEngine {
                 }};
             }
             match row {
+                Row::Support(app) => {
+                    let target = if diff > 0 {
+                        &mut delta.justifications.added
+                    } else {
+                        &mut delta.justifications.removed
+                    };
+                    target.insert(app.clone());
+                    self.graph.update(app, diff > 0);
+                }
                 Row::Access(r) => integrate!(self.facts.effective_network_access, r),
                 Row::Exec(r) => integrate!(self.facts.code_executions, r),
                 Row::Own(r) => integrate!(self.facts.machines_owned, r),
@@ -207,7 +234,8 @@ impl AttackGraphEngine for DifferentialEngine {
         "differential-dataflow"
     }
     fn load_snapshot(&mut self, facts: BaseFacts) {
-        self.runtime = Some(Runtime::start());
+        self.runtime = Some(Runtime::start(!self.facts_only));
+        self.graph = JustificationGraph::default();
         self.base = BaseStore::from_snapshot(&facts);
         self.facts = DerivedFacts::default();
         self.publish(
@@ -229,7 +257,7 @@ impl AttackGraphEngine for DifferentialEngine {
 
 /// Cold, six-input DD baseline sharing exactly the live plan and sinks.
 pub fn recompute_dd(base: BaseFacts) -> DerivedFacts {
-    let mut engine = DifferentialEngine::new();
+    let mut engine = DifferentialEngine::facts_only();
     engine.load_snapshot(base);
     engine.facts
 }

@@ -7,6 +7,8 @@ M1 · Correctness foundation — validated. See [log](RESEARCH_PROGRESS.md).
 
 M2 · Persistent sessions — validated. See [log](RESEARCH_PROGRESS.md).
 
+M3 · Explicit justifications — validated. See [log](RESEARCH_PROGRESS.md).
+
 ## Decision and first milestone
 
 Keep the existing fixed rule set and Differential Dataflow (DD) while testing a stronger output contract. At epoch t, `B_t` is the logical input set, `M_t` contains effective access, execution, ownership and goals, and `J_t` contains every enabled ground application of the six rules. A goal slice follows all incoming applications transitively. A witness is one finite grounded proof. They are distinct products.

@@ -24,6 +24,15 @@ fn randomized_correctness() {
 
         let mut live = DifferentialEngine::new();
         live.load_snapshot(facts.clone());
+        let mut previous = dynamic_attack_graphs::snapshot_oracle(&facts).1;
+        assert_eq!(
+            live.graph()
+                .unwrap()
+                .iter()
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>(),
+            previous
+        );
         let mut current_facts = facts;
         for (update_index, update) in updates.into_iter().enumerate() {
             current_facts.apply_update(update.clone());
@@ -33,6 +42,20 @@ fn randomized_correctness() {
                 &dynamic_attack_graphs::evaluate_base_facts(&current_facts),
                 "seed {seed} step {update_index}"
             );
+            let j = dynamic_attack_graphs::snapshot_oracle(&current_facts).1;
+            assert_eq!(
+                live.graph()
+                    .unwrap()
+                    .iter()
+                    .cloned()
+                    .collect::<std::collections::BTreeSet<_>>(),
+                j
+            );
+            assert_eq!(
+                live.last_delta().justifications,
+                dynamic_attack_graphs::GraphDelta::between(&previous, &j)
+            );
+            previous = j;
             assert_engines_match(seed, Some((update_index, &update)), &current_facts);
         }
     }

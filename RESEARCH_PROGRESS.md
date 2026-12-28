@@ -29,3 +29,11 @@ M1 finished in `de1d2f5`. `DifferentialEngine::commit_inputs` and `publish` in `
 58 tests passed. `tests/session.rs` checks exact changes including the golden trace and 1,000 more updates, reload and rejection. `tests/randomized_correctness.rs` adds live checks across 100 seeds without dropping cold checks.
 
 Next, adapt firing rules (Lee et al., P6) to successful immediate applications over the stabilized recursive relation. Keep the observer outside feedback. Explicitly retain the deny absence key and every body tuple, since projection or counting loses alternatives (P3, P8).
+
+## M3 · Explicit justifications
+
+M2 landed in `5f355e0`. `src/justifications.rs::applications` computes all six disjoint rule relations from logical sets. The extra sink in `Runtime::start` shares the epoch barrier. `JustificationGraph::update` shares one structural key across head, positive premise and absence indexes and drops empty buckets. Only the least fixpoint determines truth. The observer retains enabled cyclic edges but cannot sustain an unseeded cycle. `facts_only()` omits this observer and `graph()` returns None in that mode. The delta in this mode carries no support information.
+
+58 tests passed. `tests/session.rs` checks exact changes and reverse index removal, including a pure provenance deletion and replacement. `tests/randomized_correctness.rs` validates the live application set and both signs of differences at every step. Explicit storage can grow with the full join product.
+
+Next, use rank-ordered proof selection (P7) on a cycle-safe slice. Reconstruct the preceding slice by undoing just the last signed change against the live index (limited history compared with P5). This catches unchanged edges entering or leaving a slice.

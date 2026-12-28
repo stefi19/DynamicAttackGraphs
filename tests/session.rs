@@ -12,6 +12,7 @@ fn live_epochs_are_atomic_and_match_exact_differences() {
     let goal = base.attacker_goals[0].clone();
     let local = LocalVulnerabilityRecord::new("z", "l", PrivilegeLevel::Root);
     let route = base.network_access[0].clone();
+    let mut previous = BTreeSet::new();
     let mut last = BTreeSet::new();
     let repeat = [
         vec![
@@ -40,11 +41,36 @@ fn live_epochs_are_atomic_and_match_exact_differences() {
             live.commit(batch).unwrap();
             base.try_apply_updates(batch).unwrap();
         }
-        let (m, _) = snapshot_oracle(&base);
+        let (m, j) = snapshot_oracle(&base);
         assert_eq!(live.snapshot(), &m);
         let ids = m.identities();
         let delta = live.last_delta();
         assert_eq!(delta.epoch, epoch);
+        let graph = live.graph().unwrap();
+        assert_eq!(graph.iter().cloned().collect::<BTreeSet<_>>(), j);
+        assert_eq!(delta.justifications, GraphDelta::between(&previous, &j));
+        for app in &j {
+            assert!(graph.incoming(&app.head()).any(|x| x == app));
+            for p in app.premises() {
+                assert!(graph.depending_on(&p).any(|x| x == app));
+            }
+            if let Some(key) = app.absent() {
+                assert!(graph.guarded_by(&key).any(|x| x == app));
+            }
+        }
+        for app in previous.difference(&j) {
+            for p in app.premises() {
+                assert!(graph.depending_on(&p).all(|x| x != app));
+            }
+            if let Some(key) = app.absent() {
+                assert!(graph.guarded_by(&key).all(|x| x != app));
+            }
+        }
+        if epoch == 1 || epoch == 2 {
+            assert!(delta.added.is_empty() && delta.removed.is_empty());
+            assert_eq!(delta.justifications.removed.len(), 1);
+        }
+        previous = j;
         assert_eq!(delta.added, ids.difference(&last).cloned().collect());
         assert_eq!(delta.removed, last.difference(&ids).cloned().collect());
         last = ids;
