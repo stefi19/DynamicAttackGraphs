@@ -15,3 +15,9 @@ Next up are input validation, regression fixtures and the independent oracle.
 ### Input contract
 
 `src/updates.rs` stages touched keys only. `try_apply_updates` on the snapshot engines validates before mutation, and the CLI normalizes once before ingestion. The older infallible methods require valid input. Added tests for duplicate and canceled inputs, atomic failure, action mismatch and the missing-deny CLI regression. 54 tests passed. The snapshot adapter still scans its vectors. Next is the full grounding reference.
+
+## M1 · Correctness foundation
+
+`914d138` introduced counted atomic batches. `src/grounding.rs` now gives each application a typed structural identity with derived head, premises and absence key. `snapshot_oracle` scans rule bodies after naive closure (M0, A4). `src/provenance.rs` backtracks past cyclic candidates and distinguishes allows. Tests compare all seven golden snapshots by application identity, check an allow plus self-loop and cover all 256 tiny two-host configurations. 57 tests passed. This reference is for validation. It rescans the model and does not provide online updates.
+
+Next, keep six sessions in a single worker thread and exchange one command and reply per epoch. This avoids returning worker-local lifetimes and separates read cost from updates. Attach probes to all four sinks (D1, D2). Retain fresh DD by creating a new session on demand.

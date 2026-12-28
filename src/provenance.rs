@@ -32,6 +32,11 @@ pub enum Fact {
         destination: String,
         service: String,
     },
+    FirewallAllow {
+        source: String,
+        destination: String,
+        service: String,
+    },
     FirewallDeny {
         source: String,
         destination: String,
@@ -262,6 +267,13 @@ impl From<&NetworkAccessRule> for Fact {
 
 impl From<&FirewallRuleRecord> for Fact {
     fn from(record: &FirewallRuleRecord) -> Self {
+        if record.rule_action == crate::FirewallRuleAction::Allow {
+            return Fact::FirewallAllow {
+                source: record.source_zone.clone(),
+                destination: record.destination_host.clone(),
+                service: record.service_name.clone(),
+            };
+        }
         Fact::FirewallDeny {
             source: record.source_zone.clone(),
             destination: record.destination_host.clone(),
@@ -352,6 +364,14 @@ impl fmt::Display for Fact {
                 destination,
                 service,
             } => write!(formatter, "hacl({source}, {destination}, {service})"),
+            Fact::FirewallAllow {
+                source,
+                destination,
+                service,
+            } => write!(
+                formatter,
+                "firewallAllow({source}, {destination}, {service})"
+            ),
             Fact::FirewallDeny {
                 source,
                 destination,
@@ -414,7 +434,12 @@ impl ProvenanceBaseFacts {
         facts.extend(self.vulnerabilities.iter().map(Fact::from));
         facts.extend(self.local_vulnerabilities.iter().map(Fact::from));
         facts.extend(self.network_access.iter().map(Fact::from));
-        facts.extend(self.firewall_rules.iter().map(Fact::from));
+        facts.extend(
+            self.firewall_rules
+                .iter()
+                .filter(|r| r.rule_action == crate::FirewallRuleAction::Deny)
+                .map(Fact::from),
+        );
         facts.extend(self.attacker_positions.iter().map(Fact::from));
         facts.extend(self.attacker_goals.iter().map(Fact::from));
 
@@ -633,7 +658,10 @@ impl Explainer {
             previous_exec_facts.sort();
 
             for previous_exec_fact in previous_exec_facts {
-                let previous_exec_tree = self.explain_fact(&previous_exec_fact, visiting)?;
+                let Some(previous_exec_tree) = self.explain_fact(&previous_exec_fact, visiting)
+                else {
+                    continue;
+                };
                 let local_vulnerability_tree =
                     self.explain_fact(&local_vulnerability_fact, visiting)?;
                 let premises = vec![previous_exec_fact, local_vulnerability_fact];
@@ -715,8 +743,13 @@ impl Explainer {
                 previous_exec_facts.sort();
 
                 for previous_exec_fact in previous_exec_facts {
-                    let previous_exec_tree = self.explain_fact(&previous_exec_fact, visiting)?;
-                    let access_tree = self.explain_fact(&access_fact, visiting)?;
+                    let Some(previous_exec_tree) = self.explain_fact(&previous_exec_fact, visiting)
+                    else {
+                        continue;
+                    };
+                    let Some(access_tree) = self.explain_fact(&access_fact, visiting) else {
+                        continue;
+                    };
                     let vulnerability_tree = self.explain_fact(&vuln_fact, visiting)?;
                     let premises = vec![previous_exec_fact, access_fact, vuln_fact];
 

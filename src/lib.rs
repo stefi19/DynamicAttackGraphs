@@ -4,6 +4,7 @@
 pub mod benchmarks;
 pub mod engine;
 pub mod engines;
+pub mod grounding;
 pub mod metrics;
 pub mod naive;
 pub mod parser;
@@ -15,6 +16,7 @@ pub mod updates;
 pub use benchmarks::*;
 pub use engine::*;
 pub use engines::*;
+pub use grounding::*;
 pub use metrics::*;
 pub use naive::*;
 pub use parser::*;

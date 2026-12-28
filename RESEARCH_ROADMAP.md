@@ -3,6 +3,8 @@
 **Baseline** · [2164cea](https://github.com/stefi19/DynamicAttackGraphs/tree/2164cea64ea2562cd0a93b6c89dd3860a4a7fe97) · [Implementation status](RESEARCH_PROGRESS.md)
 See [RESEARCH_ANALYSIS.md](RESEARCH_ANALYSIS.md) for the execution trace, reproduced defects, full references (A, M, D, P identifiers) and three local benchmark runs.
 
+M1 · Correctness foundation — validated. See [log](RESEARCH_PROGRESS.md).
+
 ## Decision and first milestone
 
 Keep the existing fixed rule set and Differential Dataflow (DD) while testing a stronger output contract. At epoch t, `B_t` is the logical input set, `M_t` contains effective access, execution, ownership and goals, and `J_t` contains every enabled ground application of the six rules. A goal slice follows all incoming applications transitively. A witness is one finite grounded proof. They are distinct products.
