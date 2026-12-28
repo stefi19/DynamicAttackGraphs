@@ -2,6 +2,7 @@
 // Types and operators for building attack graphs with differential dataflow
 
 pub mod benchmarks;
+pub mod compact;
 pub mod engine;
 pub mod engines;
 pub mod grounding;
@@ -17,6 +18,7 @@ pub mod traces;
 pub mod updates;
 
 pub use benchmarks::*;
+pub use compact::*;
 pub use engine::*;
 pub use engines::*;
 pub use grounding::*;

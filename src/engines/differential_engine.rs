@@ -18,6 +18,7 @@ pub type Epoch = usize;
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct EpochDelta {
     pub epoch: Epoch,
+    pub inputs: Vec<InputUpdate>,
     pub justifications: GraphDelta,
     pub added: BTreeSet<Fact>,
     pub removed: BTreeSet<Fact>,
@@ -183,7 +184,7 @@ impl DifferentialEngine {
             .commands
             .as_ref()
             .unwrap()
-            .send(net)
+            .send(net.clone())
             .expect("worker stopped");
         let changes = runtime
             .replies
@@ -191,6 +192,7 @@ impl DifferentialEngine {
             .expect("worker failed before barrier");
         let mut delta = EpochDelta {
             epoch,
+            inputs: net,
             ..Default::default()
         };
         for (row, diff) in changes {

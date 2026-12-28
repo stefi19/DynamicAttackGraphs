@@ -67,3 +67,13 @@ Product has N source executions and N vulnerability records yielding one
 destination execution. Removing a record loses N applications while keeping
 membership fixed. Small smoke runs test the apparatus. Use long runs,
 several sizes and independent seeds before drawing broader conclusions.
+
+## Compact controls
+
+Use `--engine factorised` or `--engine indexed` with the same trace as
+`explicit` and `rebuild`. See [derivation and cost model](FACTORISATION.md).
+The full product test uses `--topology product --full` and two sizes, 2 and
+32. Validate the entire answer outside timing even on skipped query epochs.
+Compare retained factor slots analytically and process RSS empirically.
+Separate readiness from delivery. Indexed mode joins on request and does
+not supply change history.

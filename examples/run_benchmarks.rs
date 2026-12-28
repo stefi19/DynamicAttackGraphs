@@ -9,6 +9,8 @@ enum Mode {
     Fresh,
     Explicit,
     Rebuild,
+    Factorised,
+    Indexed,
 }
 impl Mode {
     fn cold(self) -> bool {
@@ -45,37 +47,60 @@ struct Args {
     replay: Option<PathBuf>,
 }
 
-struct Subject {
-    engine: DifferentialEngine,
-    cold: Option<BaseFacts>,
+enum Subject {
+    Dd {
+        engine: DifferentialEngine,
+        cold: Option<BaseFacts>,
+    },
+    Compact(CompactEngine),
 }
 
 impl Subject {
     fn new(mode: Mode, base: &BaseFacts) -> Self {
-        let mut engine = if mode.provenance() {
-            DifferentialEngine::new()
-        } else {
-            DifferentialEngine::facts_only()
+        let mut engine = match mode {
+            Mode::Factorised => return Self::Compact(CompactEngine::factorised(base.clone())),
+            Mode::Indexed => return Self::Compact(CompactEngine::indexed(base.clone())),
+            Mode::Live | Mode::Fresh => DifferentialEngine::facts_only(),
+            _ => DifferentialEngine::new(),
         };
         engine.load_snapshot(base.clone());
-        Self {
+        Self::Dd {
             engine,
             cold: mode.cold().then(|| base.clone()),
         }
     }
+    fn engine(&self) -> &DifferentialEngine {
+        match self {
+            Self::Dd { engine, .. } => engine,
+            Self::Compact(c) => c.membership(),
+        }
+    }
     fn step(&mut self, ops: &[FactUpdate]) {
-        if let Some(b) = &mut self.cold {
-            b.apply_updates(ops);
-            self.engine.load_snapshot(b.clone());
-        } else {
-            self.engine.commit(ops).unwrap();
+        match self {
+            Self::Compact(c) => c.commit(ops).unwrap(),
+            Self::Dd {
+                engine,
+                cold: Some(b),
+            } => {
+                b.apply_updates(ops);
+                engine.load_snapshot(b.clone());
+            }
+            Self::Dd { engine, cold: None } => {
+                engine.commit(ops).unwrap();
+            }
         }
     }
     fn full(&self) -> BTreeSet<Grounding> {
-        self.engine.graph().unwrap().iter().cloned().collect()
+        match self {
+            Self::Compact(c) => c.all(),
+            Self::Dd { engine, .. } => engine.graph().unwrap().iter().cloned().collect(),
+        }
     }
     fn query(&self, f: &Fact) -> BTreeSet<Grounding> {
-        self.engine.graph().unwrap().goal_slice(f)
+        match self {
+            Self::Compact(c) => c.goal_slice(f),
+            Self::Dd { engine, .. } => engine.graph().unwrap().goal_slice(f),
+        }
     }
 }
 
@@ -113,7 +138,7 @@ fn measure(args: &Args, t: &Trace) -> (u128, Vec<Sample>) {
         let query = (args.every > 0 && (i + 1) % args.every == 0).then(|| {
             let start = Instant::now();
             if !args.engine.provenance() {
-                let ids = std::hint::black_box(subject.engine.snapshot().identities());
+                let ids = std::hint::black_box(subject.engine().snapshot().identities());
                 let ns = start.elapsed().as_nanos();
                 drop(ids);
                 ns
@@ -172,7 +197,7 @@ fn validate(args: &Args, t: &Trace) -> Vec<String> {
             )
             .unwrap();
         let (m, j) = snapshot_oracle(&b);
-        assert_eq!(subject.engine.snapshot(), &m);
+        assert_eq!(subject.engine().snapshot(), &m);
         let before = prev.identities();
         let after = m.identities();
         let dj = GraphDelta::between(&old, &j);
@@ -183,10 +208,14 @@ fn validate(args: &Args, t: &Trace) -> Vec<String> {
         let plus: BTreeSet<_> = after.difference(&before).cloned().collect();
         let minus: BTreeSet<_> = before.difference(&after).cloned().collect();
         if !args.engine.cold() {
-            let change = subject.engine.last_delta();
+            let change = subject.engine().last_delta();
             assert_eq!(change.added, plus);
             assert_eq!(change.removed, minus);
-            if args.engine.provenance() {
+            if let Subject::Compact(c) = &subject {
+                if let Some(f) = c.factors() {
+                    assert_eq!(f.changes(), dj);
+                }
+            } else if args.engine.provenance() {
                 assert_eq!(change.justifications, dj);
             }
         }
