@@ -47,14 +47,15 @@ where
     G: Scope,
     G::Timestamp: differential_dataflow::lattice::Lattice + Ord,
 {
-    build_attack_graph_internal(
+    let (_, x, o, g) = build_attack_graph_internal(
         vulnerability_collection,
         None,
         network_access_collection,
         firewall_rules_collection,
         attacker_positions_collection,
         attacker_goals_collection,
-    )
+    );
+    (x, o, g)
 }
 
 /// Builds an attack graph with both remote service vulnerabilities and
@@ -75,17 +76,18 @@ where
     G: Scope,
     G::Timestamp: differential_dataflow::lattice::Lattice + Ord,
 {
-    build_attack_graph_internal(
+    let (_, x, o, g) = build_attack_graph_internal(
         vulnerability_collection,
         Some(local_vulnerability_collection),
         network_access_collection,
         firewall_rules_collection,
         attacker_positions_collection,
         attacker_goals_collection,
-    )
+    );
+    (x, o, g)
 }
 
-fn build_attack_graph_internal<G>(
+pub(crate) fn build_attack_graph_internal<G>(
     vulnerability_collection: &Collection<G, VulnerabilityRecord>,
     local_vulnerability_collection: Option<&Collection<G, LocalVulnerabilityRecord>>,
     network_access_collection: &Collection<G, NetworkAccessRule>,
@@ -93,6 +95,7 @@ fn build_attack_graph_internal<G>(
     attacker_positions_collection: &Collection<G, AttackerStartingPosition>,
     attacker_goals_collection: &Collection<G, AttackerTargetGoal>,
 ) -> (
+    Collection<G, EffectiveNetworkAccess>,
     Collection<G, AttackerCodeExecution>,
     Collection<G, AttackerOwnsMachine>,
     Collection<G, AttackerGoalReached>,
@@ -302,9 +305,10 @@ where
     // the same value into a single diff and reduces noise for the
     // consumers of the returned collections.
     (
+        effective_network_access.distinct(),
         all_code_executions.consolidate(),
         machines_owned_by_attackers.consolidate(),
-        successfully_reached_goals.consolidate(),
+        successfully_reached_goals.distinct(),
     )
 }
 

@@ -1,0 +1,64 @@
+mod common;
+use dynamic_attack_graphs::*;
+use std::collections::BTreeSet;
+
+#[test]
+fn live_epochs_are_atomic_and_match_exact_differences() {
+    use FactUpdate::*;
+    let (mut base, golden) = common::golden();
+    let mut live = DifferentialEngine::new();
+    live.load_snapshot(base.clone());
+    let seed = base.attacker_positions[0].clone();
+    let goal = base.attacker_goals[0].clone();
+    let local = LocalVulnerabilityRecord::new("z", "l", PrivilegeLevel::Root);
+    let route = base.network_access[0].clone();
+    let mut last = BTreeSet::new();
+    let repeat = [
+        vec![
+            InsertAttackerPosition(seed.clone()),
+            InsertLocalVulnerability(local.clone()),
+        ],
+        vec![RemoveGoal(goal.clone()), RemoveNetworkAccess(route.clone())],
+        vec![],
+        vec![
+            InsertNetworkAccess(route),
+            InsertGoal(goal.clone()),
+            InsertGoal(goal.clone()),
+        ],
+        vec![
+            RemoveGoal(goal),
+            RemoveLocalVulnerability(local),
+            RemoveAttackerPosition(seed.clone()),
+        ],
+    ];
+    for (epoch, batch) in std::iter::once(&Vec::new())
+        .chain(golden.iter())
+        .chain(repeat.iter().cycle().take(1000))
+        .enumerate()
+    {
+        if epoch > 0 {
+            live.commit(batch).unwrap();
+            base.try_apply_updates(batch).unwrap();
+        }
+        let (m, _) = snapshot_oracle(&base);
+        assert_eq!(live.snapshot(), &m);
+        let ids = m.identities();
+        let delta = live.last_delta();
+        assert_eq!(delta.epoch, epoch);
+        assert_eq!(delta.added, ids.difference(&last).cloned().collect());
+        assert_eq!(delta.removed, last.difference(&ids).cloned().collect());
+        last = ids;
+    }
+    let before = live.last_delta().clone();
+    assert!(live
+        .commit(&[
+            RemoveGoal(base.attacker_goals[0].clone()),
+            RemoveAttackerPosition(seed)
+        ])
+        .is_err());
+    assert_eq!(&before, live.last_delta());
+    assert_eq!(*live.snapshot(), recompute_dd(base.clone()));
+    live.load_snapshot(base);
+    assert_eq!(live.last_delta().epoch, 0);
+    assert_eq!(live.last_delta().added, last);
+}

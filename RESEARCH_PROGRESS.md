@@ -21,3 +21,11 @@ Next up are input validation, regression fixtures and the independent oracle.
 `914d138` introduced counted atomic batches. `src/grounding.rs` now gives each application a typed structural identity with derived head, premises and absence key. `snapshot_oracle` scans rule bodies after naive closure (M0, A4). `src/provenance.rs` backtracks past cyclic candidates and distinguishes allows. Tests compare all seven golden snapshots by application identity, check an allow plus self-loop and cover all 256 tiny two-host configurations. 57 tests passed. This reference is for validation. It rescans the model and does not provide online updates.
 
 Next, keep six sessions in a single worker thread and exchange one command and reply per epoch. This avoids returning worker-local lifetimes and separates read cost from updates. Attach probes to all four sinks (D1, D2). Retain fresh DD by creating a new session on demand.
+
+## M2 · Persistent sessions
+
+M1 finished in `de1d2f5`. `DifferentialEngine::commit_inputs` and `publish` in `src/engines/differential_engine.rs` retain a single Timely worker across batches. All inputs advance and flush, and a shared probe across E, X, O and G passes the submitted timestamp before the signed buffer is integrated. Empty valid batches advance too. Reload resets epoch zero. A worker failure is fatal. The live handle is no longer trivially cloneable. `src/rules.rs` exposes E internally, `recompute_dd` starts fresh. This follows the frontier and difference model of D1–D2. No concurrent commits or history retention.
+
+58 tests passed. `tests/session.rs` checks exact changes including the golden trace and 1,000 more updates, reload and rejection. `tests/randomized_correctness.rs` adds live checks across 100 seeds without dropping cold checks.
+
+Next, adapt firing rules (Lee et al., P6) to successful immediate applications over the stabilized recursive relation. Keep the observer outside feedback. Explicitly retain the deny absence key and every body tuple, since projection or counting loses alternatives (P3, P8).

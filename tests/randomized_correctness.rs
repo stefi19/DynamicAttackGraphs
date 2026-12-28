@@ -22,9 +22,17 @@ fn randomized_correctness() {
 
         assert_engines_match(seed, None, &facts);
 
+        let mut live = DifferentialEngine::new();
+        live.load_snapshot(facts.clone());
         let mut current_facts = facts;
         for (update_index, update) in updates.into_iter().enumerate() {
             current_facts.apply_update(update.clone());
+            live.commit(std::slice::from_ref(&update)).unwrap();
+            assert_eq!(
+                live.snapshot(),
+                &dynamic_attack_graphs::evaluate_base_facts(&current_facts),
+                "seed {seed} step {update_index}"
+            );
             assert_engines_match(seed, Some((update_index, &update)), &current_facts);
         }
     }

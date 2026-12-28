@@ -1,36 +1,204 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
-
+use crate::rules::build_attack_graph_internal;
+use crate::schema::*;
+use crate::{
+    AttackGraphEngine, BaseFacts, BaseStore, DerivedFacts, Fact, FactUpdate, InputFact,
+    InputUpdate, UpdateError,
+};
 use differential_dataflow::input::Input;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::thread::{self, JoinHandle};
 use timely::dataflow::operators::probe::Handle;
 
-use crate::engine::{
-    effective_network_access_from_base, AttackGraphEngine, BaseFacts, DerivedFacts, FactUpdate,
-};
-use crate::rules::build_attack_graph_with_local_vulnerabilities;
-use crate::schema::{
-    AttackerCodeExecution, AttackerGoalReached, AttackerOwnsMachine, AttackerStartingPosition,
-    AttackerTargetGoal, FirewallRuleRecord, LocalVulnerabilityRecord, NetworkAccessRule,
-    VulnerabilityRecord,
-};
+pub type Epoch = usize;
 
-static DIFFERENTIAL_ENGINE_RUNTIME_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct EpochDelta {
+    pub epoch: Epoch,
+    pub added: BTreeSet<Fact>,
+    pub removed: BTreeSet<Fact>,
+}
 
-#[derive(Debug, Clone, Default)]
-pub struct DifferentialEngine {
-    facts: BaseFacts,
+#[derive(Debug, Hash, PartialEq, Eq)]
+enum Row {
+    Access(EffectiveNetworkAccess),
+    Exec(AttackerCodeExecution),
+    Own(AttackerOwnsMachine),
+    Goal(AttackerGoalReached),
+}
+
+type Changes = HashMap<Row, isize>;
+
+/// All six sessions and the worker live together. A single in-flight
+/// request makes the frontier a barrier for the entire reply.
+#[derive(Debug)]
+struct Runtime {
+    commands: Option<SyncSender<Vec<InputUpdate>>>,
+    replies: Receiver<Changes>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        self.commands.take();
+        if let Some(thread) = self.handle.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Runtime {
+    fn start() -> Self {
+        let (send, commands) = sync_channel::<Vec<InputUpdate>>(1);
+        let (reply, replies) = sync_channel(1);
+        let commands = std::sync::Mutex::new(commands);
+        let handle = thread::spawn(move || {
+            timely::execute_directly(move |worker| {
+                let commands = commands.into_inner().unwrap();
+                let mut probe = Handle::new();
+                let pending = Rc::new(RefCell::new(Changes::new()));
+                let (mut v, mut l, mut n, mut d, mut s, mut q) =
+                    worker.dataflow::<Epoch, _, _>(|scope| {
+                        let (v, vs) = scope.new_collection();
+                        let (l, ls) = scope.new_collection();
+                        let (n, ns) = scope.new_collection();
+                        let (d, ds) = scope.new_collection();
+                        let (s, ss) = scope.new_collection();
+                        let (q, qs) = scope.new_collection();
+                        let (e, x, o, g) =
+                            build_attack_graph_internal(&vs, Some(&ls), &ns, &ds, &ss, &qs);
+                        macro_rules! observe {
+                            ($stream:expr,$kind:path) => {{
+                                let out = Rc::clone(&pending);
+                                $stream
+                                    .inspect(move |(row, _, diff)| {
+                                        *out.borrow_mut().entry($kind(row.clone())).or_default() +=
+                                            *diff;
+                                    })
+                                    .probe_with(&mut probe);
+                            }};
+                        }
+                        observe!(e, Row::Access);
+                        observe!(x, Row::Exec);
+                        observe!(o, Row::Own);
+                        observe!(g, Row::Goal);
+                        (v, l, n, d, s, q)
+                    });
+                for (time, batch) in commands.into_iter().enumerate() {
+                    for op in batch {
+                        let (key, diff) = match op {
+                            InputUpdate::Insert(k) => (k, 1),
+                            InputUpdate::Remove(k) => (k, -1),
+                        };
+                        match key {
+                            InputFact::VulExists(r) => v.update(r, diff),
+                            InputFact::LocalVulExists(r) => l.update(r, diff),
+                            InputFact::Hacl(r) => n.update(r, diff),
+                            InputFact::FirewallDeny(r) => d.update(r, diff),
+                            InputFact::AttackerLocated(r) => s.update(r, diff),
+                            InputFact::AttackGoal(r) => q.update(r, diff),
+                        }
+                    }
+                    let next = time + 1;
+                    macro_rules! close_epoch {
+                        ($($input:ident),+) => { $( $input.advance_to(next); $input.flush(); )+ };
+                    }
+                    close_epoch!(v, l, n, d, s, q);
+                    while probe.less_than(&next) {
+                        worker.step();
+                    }
+                    if reply.send(pending.take()).is_err() {
+                        break;
+                    }
+                }
+            })
+        });
+        Self {
+            commands: Some(send),
+            replies,
+            handle: Some(handle),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
-struct CapturedOutput {
-    code_executions: Vec<(AttackerCodeExecution, isize)>,
-    machines_owned: Vec<(AttackerOwnsMachine, isize)>,
-    goals_reached: Vec<(AttackerGoalReached, isize)>,
+pub struct DifferentialEngine {
+    runtime: Option<Runtime>,
+    base: BaseStore,
+    facts: DerivedFacts,
+    last: EpochDelta,
 }
 
 impl DifferentialEngine {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn snapshot(&self) -> &DerivedFacts {
+        &self.facts
+    }
+    pub fn last_delta(&self) -> &EpochDelta {
+        &self.last
+    }
+
+    /// Load is epoch zero. A commit on a new engine starts from empty input.
+    pub fn commit(&mut self, batch: &[FactUpdate]) -> Result<&EpochDelta, UpdateError> {
+        let input: Vec<_> = batch.iter().cloned().map(InputUpdate::from).collect();
+        self.commit_inputs(&input)
+    }
+
+    pub fn commit_inputs(&mut self, input: &[InputUpdate]) -> Result<&EpochDelta, UpdateError> {
+        if self.runtime.is_none() {
+            self.load_snapshot(BaseFacts::default());
+        }
+        let net = self.base.apply(input)?;
+        self.publish(net, self.last.epoch + 1);
+        Ok(&self.last)
+    }
+
+    fn publish(&mut self, net: Vec<InputUpdate>, epoch: Epoch) {
+        // A failed worker is fatal. Never acknowledge a partial result.
+        let runtime = self.runtime.as_ref().unwrap();
+        runtime
+            .commands
+            .as_ref()
+            .unwrap()
+            .send(net)
+            .expect("worker stopped");
+        let changes = runtime
+            .replies
+            .recv()
+            .expect("worker failed before barrier");
+        let mut delta = EpochDelta {
+            epoch,
+            ..Default::default()
+        };
+        for (row, diff) in changes {
+            if diff == 0 {
+                continue;
+            }
+            assert!(matches!(diff, -1 | 1), "non-set output");
+            macro_rules! integrate {
+                ($set:expr,$value:expr) => {{
+                    if diff > 0 {
+                        delta.added.insert(Fact::from(&$value));
+                        assert!($set.insert($value));
+                    } else {
+                        delta.removed.insert(Fact::from(&$value));
+                        assert!($set.remove(&$value));
+                    }
+                }};
+            }
+            match row {
+                Row::Access(r) => integrate!(self.facts.effective_network_access, r),
+                Row::Exec(r) => integrate!(self.facts.code_executions, r),
+                Row::Own(r) => integrate!(self.facts.machines_owned, r),
+                Row::Goal(r) => integrate!(self.facts.goals_reached, r),
+            }
+        }
+        self.last = delta;
     }
 }
 
@@ -38,169 +206,30 @@ impl AttackGraphEngine for DifferentialEngine {
     fn name(&self) -> &'static str {
         "differential-dataflow"
     }
-
     fn load_snapshot(&mut self, facts: BaseFacts) {
-        self.facts = facts;
+        self.runtime = Some(Runtime::start());
+        self.base = BaseStore::from_snapshot(&facts);
+        self.facts = DerivedFacts::default();
+        self.publish(
+            self.base
+                .members()
+                .cloned()
+                .map(InputUpdate::Insert)
+                .collect(),
+            0,
+        );
     }
-
-    fn try_apply_updates(&mut self, updates: &[FactUpdate]) -> Result<(), crate::UpdateError> {
-        self.facts.try_apply_updates(updates)
+    fn try_apply_updates(&mut self, updates: &[FactUpdate]) -> Result<(), UpdateError> {
+        self.commit(updates).map(|_| ())
     }
-
     fn current_derived_facts(&self) -> DerivedFacts {
-        evaluate_with_differential_dataflow(&self.facts)
+        self.facts.clone()
     }
 }
 
-fn evaluate_with_differential_dataflow(facts: &BaseFacts) -> DerivedFacts {
-    let _runtime_guard = DIFFERENTIAL_ENGINE_RUNTIME_LOCK
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .expect("differential engine runtime lock should not be poisoned");
-
-    let captured = Arc::new(Mutex::new(CapturedOutput::default()));
-    let captured_after_run = Arc::clone(&captured);
-    let effective_access = effective_network_access_from_base(facts);
-    let facts = facts.clone();
-
-    timely::execute_directly(move |worker| {
-        let mut probe = Handle::new();
-        let captured_exec = Arc::clone(&captured);
-        let captured_owns = Arc::clone(&captured);
-        let captured_goals = Arc::clone(&captured);
-
-        let (
-            mut vulnerability_input,
-            mut local_vulnerability_input,
-            mut network_input,
-            mut firewall_input,
-            mut attacker_position_input,
-            mut attacker_goal_input,
-        ) = worker.dataflow::<usize, _, _>(|scope| {
-            let (vulnerability_handle, vulnerability_collection) =
-                scope.new_collection::<VulnerabilityRecord, isize>();
-            let (local_vulnerability_handle, local_vulnerability_collection) =
-                scope.new_collection::<LocalVulnerabilityRecord, isize>();
-            let (network_handle, network_collection) =
-                scope.new_collection::<NetworkAccessRule, isize>();
-            let (firewall_handle, firewall_collection) =
-                scope.new_collection::<FirewallRuleRecord, isize>();
-            let (position_handle, position_collection) =
-                scope.new_collection::<AttackerStartingPosition, isize>();
-            let (goal_handle, goal_collection) =
-                scope.new_collection::<AttackerTargetGoal, isize>();
-
-            let (exec_code, owns_machine, goals_reached) =
-                build_attack_graph_with_local_vulnerabilities(
-                    &vulnerability_collection,
-                    &local_vulnerability_collection,
-                    &network_collection,
-                    &firewall_collection,
-                    &position_collection,
-                    &goal_collection,
-                );
-
-            exec_code
-                .inspect(move |(record, _time, diff)| {
-                    captured_exec
-                        .lock()
-                        .expect("captured exec output mutex should not be poisoned")
-                        .code_executions
-                        .push((record.clone(), *diff));
-                })
-                .probe_with(&mut probe);
-
-            owns_machine
-                .inspect(move |(record, _time, diff)| {
-                    captured_owns
-                        .lock()
-                        .expect("captured ownership output mutex should not be poisoned")
-                        .machines_owned
-                        .push((record.clone(), *diff));
-                })
-                .probe_with(&mut probe);
-
-            goals_reached
-                .inspect(move |(record, _time, diff)| {
-                    captured_goals
-                        .lock()
-                        .expect("captured goal output mutex should not be poisoned")
-                        .goals_reached
-                        .push((record.clone(), *diff));
-                })
-                .probe_with(&mut probe);
-
-            (
-                vulnerability_handle,
-                local_vulnerability_handle,
-                network_handle,
-                firewall_handle,
-                position_handle,
-                goal_handle,
-            )
-        });
-
-        for vulnerability in &facts.vulnerabilities {
-            vulnerability_input.insert(vulnerability.clone());
-        }
-        for vulnerability in &facts.local_vulnerabilities {
-            local_vulnerability_input.insert(vulnerability.clone());
-        }
-        for access in &facts.network_access {
-            network_input.insert(access.clone());
-        }
-        for rule in &facts.firewall_rules {
-            firewall_input.insert(rule.clone());
-        }
-        for position in &facts.attacker_positions {
-            attacker_position_input.insert(position.clone());
-        }
-        for goal in &facts.attacker_goals {
-            attacker_goal_input.insert(goal.clone());
-        }
-
-        vulnerability_input.advance_to(1);
-        local_vulnerability_input.advance_to(1);
-        network_input.advance_to(1);
-        firewall_input.advance_to(1);
-        attacker_position_input.advance_to(1);
-        attacker_goal_input.advance_to(1);
-
-        vulnerability_input.flush();
-        local_vulnerability_input.flush();
-        network_input.flush();
-        firewall_input.flush();
-        attacker_position_input.flush();
-        attacker_goal_input.flush();
-
-        while probe.less_than(&1) {
-            worker.step();
-        }
-    });
-
-    let captured = Arc::try_unwrap(captured_after_run)
-        .expect("differential engine should hold the only captured-output reference")
-        .into_inner()
-        .expect("captured output mutex should not be poisoned");
-
-    DerivedFacts {
-        effective_network_access: effective_access,
-        code_executions: positive_records(captured.code_executions),
-        machines_owned: positive_records(captured.machines_owned),
-        goals_reached: positive_records(captured.goals_reached),
-    }
-}
-
-fn positive_records<T>(updates: Vec<(T, isize)>) -> std::collections::HashSet<T>
-where
-    T: Eq + std::hash::Hash + Clone,
-{
-    let mut counts = HashMap::new();
-    for (record, diff) in updates {
-        *counts.entry(record).or_insert(0) += diff;
-    }
-    counts
-        .into_iter()
-        .filter_map(|(record, count)| (count > 0).then_some(record))
-        .collect()
+/// Cold, six-input DD baseline sharing exactly the live plan and sinks.
+pub fn recompute_dd(base: BaseFacts) -> DerivedFacts {
+    let mut engine = DifferentialEngine::new();
+    engine.load_snapshot(base);
+    engine.facts
 }
