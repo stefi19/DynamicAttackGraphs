@@ -37,3 +37,11 @@ M2 landed in `5f355e0`. `src/justifications.rs::applications` computes all six d
 58 tests passed. `tests/session.rs` checks exact changes and reverse index removal, including a pure provenance deletion and replacement. `tests/randomized_correctness.rs` validates the live application set and both signs of differences at every step. Explicit storage can grow with the full join product.
 
 Next, use rank-ordered proof selection (P7) on a cycle-safe slice. Reconstruct the preceding slice by undoing just the last signed change against the live index (limited history compared with P5). This catches unchanged edges entering or leaving a slice.
+
+## M4 · Derivation queries
+
+M3 landed in `151fff9`. `src/queries.rs` implements visited reverse closure, FIFO rank settlement, one proof, adjacent slice differences and structural DOT identifiers. A rule becomes eligible only when all derived premises have settled. The queue visits candidates by nondecreasing height, so selected children always have smaller rank (P7). Negative guards are recorded on Access rules and dashed in graph exports. The tree renderer prints positive facts. It can exhaust the call stack on extremely deep proofs. `src/main.rs` now uses live scenario execution. `examples/explain_goal.rs` demonstrates slice loss.
+
+60 tests passed including `tests/queries.rs`, which validates proof bodies against the oracle, a false goal, cyclic alternatives, unchanged ancestors and the CLI. Graphviz rendered both graph and delta SVGs on the enterprise fixture. Two unused example imports removed.
+
+Next, separate update-to-ready latency from query and delivery. Keep legacy runs isolated. Use one process per configuration to sample RSS (D6), replay an identical seeded trace, and check full results outside timed intervals. Distinguish membership-only, full graph and slice outputs.

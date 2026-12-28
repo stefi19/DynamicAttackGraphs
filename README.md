@@ -2,15 +2,35 @@
 
 **Research prototype for incremental maintenance of MulVAL-style attack graph rules using Rust and Differential Dataflow.**
 
-The prototype supports recursive attack propagation, stratified firewall negation,
-local privilege escalation, MulVAL-like scenario files, naive fixpoint validation,
-full recomputation baselines, CSV benchmark export, and initial provenance
-explanations. It implements a subset of MulVAL-style rules; it is not a full
-MulVAL replacement or a production security analyzer.
+The fixed program maintains effective access, recursive execution, ownership,
+goals and every enabled immediate rule application across atomic updates.
+The synthetic model includes stratified deny guards and local privilege changes.
+See the [research log](RESEARCH_PROGRESS.md), [plan](RESEARCH_ROADMAP.md)
+and [historical baseline review](RESEARCH_ANALYSIS.md). The older website,
+slides, images and benchmark tables illustrate earlier prototypes.
 
-In localized synthetic star scenarios, incremental updates are substantially
-faster than recomputation. Exact speedups should be regenerated with the current
-benchmark runner before being reported.
+## Live derivation queries
+
+```bash
+cargo run --locked -- --scenario examples/scenarios/simple_enterprise.facts \
+  --explain 'goalReached(eve,admin01)' --export-dot live.dot
+dot -Tsvg live.dot -o live.svg
+```
+
+With a scenario, add `--update changes.facts --export-delta changes.dot` to
+export signed application changes. Green means added and red means removed.
+A dashed edge requires absence. Repeated inputs are counted. A batch that
+removes a missing occurrence fails atomically. Allow records are inert.
+Each successful batch advances the epoch, even when membership stays fixed.
+
+In Rust, `DifferentialEngine::new()` plus `AttackGraphEngine::load_snapshot`
+publishes epoch zero. Use `commit` or `commit_inputs` and inspect `last_delta`.
+`graph()` exposes `incoming`, `depending_on`, `guarded_by`, `goal_slice`
+and `explain_one`. The slice includes cycles and alternatives. A finite tree
+uses one rank-decreasing choice per derived fact. `diff_goal` compares the
+latest two completed slices. It returns None without a prior explicit epoch.
+`DifferentialEngine::facts_only()` omits all justification work and history.
+The hardcoded no-argument demonstration uses the earlier direct DD interface.
 
 ---
 
@@ -83,9 +103,9 @@ dot -Tpng explanation_goal.dot -o explanation_goal.png
 
 The generated `explanation_goal.dot` shows base facts as gray boxes, derived
 facts as blue boxes, rule applications as orange diamonds, and the selected
-target goal highlighted in red. The provenance layer reconstructs one valid
-explanation after computation; it does not enumerate all minimal attack paths or
-store proof trees inside Differential Dataflow.
+target goal highlighted in red. The demo also writes `explanation_delta.dot`
+for the goal slice after an update. The graph stores immediate applications
+and generates a finite proof on demand.
 
 ![Provenance explanation tree](docs/assets/explanation_goal.png)
 
@@ -188,25 +208,9 @@ remove(firewallDeny(internet, web01, http)).
 
 ## 📈 Benchmark Results
 
-See [BENCHMARKS.md](BENCHMARKS.md) for detailed analysis.
-
-### Summary
-
-| Topology | Change Type | Expected Behavior |
-|----------|-------------|-------------------|
-| Star | Patch one leaf | Localized update; recomputation speedup should be largest |
-| Chain random cut | Patch random node | Cost depends on downstream affected region |
-| Chain worst case | Patch near start | Approaches full recomputation cost |
-| Layered enterprise | Patch or firewall update | More realistic layered propagation and fan-out |
-
-**Key insight:** Incremental update complexity is O(affected nodes), not O(total nodes).
-Regenerate current numbers with:
-
-```bash
-cargo run --release --example run_benchmarks -- --csv results.csv
-```
-
----
+Historical measurements used different timing boundaries. No general
+affected-node time bound follows. Join fan-out, recursive rounds, index
+maintenance and emitted application identities can all dominate.
 
 ## Regenerating Figures and Paper
 
@@ -226,29 +230,10 @@ Dependencies:
 ## 🏗 Architecture
 
 ```
-+-----------------------------------------------------------+
-|                     INPUT FACTS                           |
-+-----------------------------------------------------------+
-|  vulnerabilities  : (Host, CVE, Service, Privilege)       |
-|  network_access   : (Source, Destination, Service)        |
-|  firewall_rules   : (Src, Dst, Service, Action)           |
-|  attacker_start   : (Attacker, Host)                      |
-+-----------------------------------------------------------+
-                              |
-                    Differential Dataflow
-                   (incremental maintenance)
-                              |
-                              v
-+-----------------------------------------------------------+
-|                    DERIVED FACTS                          |
-+-----------------------------------------------------------+
-|  execCode      : (Attacker, Host, Privilege)              |
-|  ownsMachine   : (Attacker, Host)                         |
-|  goalReached   : (Attacker, Target)                       |
-+-----------------------------------------------------------+
+counted inputs → net set changes → DD access → recursive execution → ownership → goals
+                                       ↓           ↓                            ↓
+inputs + stabilized sets → immediate applications → shared epoch barrier → indexes
 ```
-
-When any input changes, only affected derived facts are recomputed.
 
 ---
 

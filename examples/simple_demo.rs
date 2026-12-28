@@ -1,3 +1,4 @@
+// Simplified historical model. Use attack-graph for the shared six-rule program.
 // Simple demonstration of differential dataflow for attack graphs
 // A minimal example showing how the incremental updates work
 
@@ -8,7 +9,6 @@ use differential_dataflow::operators::iterate::Iterate;
 use differential_dataflow::operators::join::Join;
 use differential_dataflow::operators::reduce::Threshold;
 use timely::dataflow::operators::probe::Handle;
-use timely::dataflow::operators::Probe;
 
 fn main() {
     println!("Simple Attack Graph Demo");

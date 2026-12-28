@@ -8,9 +8,9 @@
 use std::path::Path;
 
 use dynamic_attack_graphs::{
-    evaluate_attack_graph_naive, export_explanation_to_dot, AttackerStartingPosition,
-    AttackerTargetGoal, Explainer, Fact, NetworkAccessRule, PrivilegeLevel, ProvenanceBaseFacts,
-    ProvenanceDerivedFacts, VulnerabilityRecord,
+    export_explanation_to_dot, AttackGraphEngine, AttackerStartingPosition, AttackerTargetGoal,
+    BaseFacts, DifferentialEngine, Fact, FactUpdate, NetworkAccessRule, PrivilegeLevel,
+    VulnerabilityRecord,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -34,37 +34,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )];
     let attacker_goals = vec![AttackerTargetGoal::new("eve", "admin01")];
 
-    let graph = evaluate_attack_graph_naive(
-        vulnerabilities.clone(),
-        network_access.clone(),
-        firewall_rules.clone(),
-        attacker_positions.clone(),
-        attacker_goals.clone(),
-    );
-
-    let explainer = Explainer::new(
-        ProvenanceBaseFacts {
-            vulnerabilities,
-            local_vulnerabilities: Vec::new(),
-            network_access,
-            firewall_rules,
-            attacker_positions,
-            attacker_goals,
-        },
-        ProvenanceDerivedFacts {
-            effective_network_access: graph.effective_network_access.into_iter().collect(),
-            code_executions: graph.code_executions.into_iter().collect(),
-            machines_owned: graph.machines_owned.into_iter().collect(),
-            goals_reached: graph.goals_reached.into_iter().collect(),
-        },
-    );
-
+    let mut engine = DifferentialEngine::new();
+    let patch = FactUpdate::RemoveVulnerability(vulnerabilities[0].clone());
+    engine.load_snapshot(BaseFacts {
+        vulnerabilities,
+        network_access,
+        firewall_rules,
+        attacker_positions,
+        attacker_goals,
+        ..Default::default()
+    });
     let target = Fact::GoalReached {
         attacker_id: "eve".to_string(),
         target: "admin01".to_string(),
     };
-    let explanation = explainer
-        .explain(&target)
+    let explanation = engine
+        .graph()
+        .unwrap()
+        .explain_one(&target)
         .expect("demo scenario should reach admin01");
 
     println!("{}", explanation);
@@ -74,5 +61,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Exported {}", output_path.display());
     println!("Render with: dot -Tpng explanation_goal.dot -o explanation_goal.png");
 
+    engine.commit(&[patch])?;
+    let diff = engine.diff_goal(&target).unwrap();
+    println!("Goal slice lost {} applications", diff.removed.len());
+    std::fs::write("explanation_delta.dot", diff.to_dot())?;
     Ok(())
 }

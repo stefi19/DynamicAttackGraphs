@@ -1,3 +1,4 @@
+// Simplified historical model. Use attack-graph for the shared six-rule program.
 // Graphviz Export Demo - Generates visual attack graphs
 // Run with: cargo run --release --example graphviz_export
 // Then: dot -Tpng graph_initial.dot -o graph_initial.png
@@ -13,7 +14,6 @@ use differential_dataflow::operators::iterate::Iterate;
 use differential_dataflow::operators::join::Join;
 use differential_dataflow::operators::reduce::Threshold;
 use timely::dataflow::operators::probe::Handle;
-use timely::dataflow::operators::Probe;
 
 /// Represents the attack graph state for visualization
 #[derive(Clone, Default)]

@@ -11,9 +11,7 @@ use crate::schema::{
 
 /// Canonical fact representation used by the explanation layer.
 ///
-/// This is intentionally independent of Differential Dataflow internals:
-/// explanations are reconstructed after computation from base facts and
-/// derived fact sets.
+/// Shared by the historical snapshot explainer and the live graph.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Fact {
     VulExists {

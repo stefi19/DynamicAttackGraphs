@@ -6,12 +6,11 @@ use std::process;
 use std::time::Instant;
 
 use clap::Parser;
-use differential_dataflow::input::{Input, InputSession};
+use differential_dataflow::input::Input;
 use dynamic_attack_graphs::{
-    build_attack_graph, build_attack_graph_with_local_vulnerabilities, parse_facts_file,
-    parse_update_file, AttackerStartingPosition, AttackerTargetGoal, FirewallRuleRecord, InputFact,
-    InputScenario, InputUpdate, LocalVulnerabilityRecord, NetworkAccessRule, PrivilegeLevel,
-    VulnerabilityRecord,
+    build_attack_graph, graph_dot, parse_facts_file, parse_update_file, AttackGraphEngine,
+    AttackerStartingPosition, AttackerTargetGoal, DifferentialEngine, FirewallRuleRecord,
+    NetworkAccessRule, PrivilegeLevel, VulnerabilityRecord,
 };
 use timely::dataflow::operators::probe::Handle;
 
@@ -29,13 +28,16 @@ struct Cli {
     #[arg(long)]
     update: Option<PathBuf>,
 
-    /// Explain a derived fact. Reserved for future work.
+    /// Explain one derived fact such as goalReached(eve,admin01).
     #[arg(long)]
     explain: Option<String>,
 
-    /// Export the computed graph as Graphviz DOT. Reserved for future work.
+    /// Export the entire derivation graph as Graphviz DOT.
     #[arg(long)]
     export_dot: Option<PathBuf>,
+    /// Export the signed change from the previous epoch.
+    #[arg(long, requires = "update")]
+    export_delta: Option<PathBuf>,
 }
 
 fn main() {
@@ -63,306 +65,36 @@ fn run_fact_file_scenario(cli: &Cli) -> Result<(), Box<dyn std::error::Error>> {
         None => Vec::new(),
     };
 
-    let mut store = dynamic_attack_graphs::BaseStore::from_snapshot(&scenario.into());
-    let mut scenario = InputScenario::default();
-    for key in store.members() {
-        scenario.push_fact(key.clone());
+    let mut engine = DifferentialEngine::new();
+    engine.load_snapshot(scenario.into());
+    if cli.update.is_some() {
+        engine.commit_inputs(&updates)?;
     }
-    let updates = store.apply(&updates)?;
-    if let Some(fact) = &cli.explain {
-        println!("--explain is not implemented yet; requested fact: {fact}");
+    println!(
+        "Scenario {} epoch {}",
+        scenario_path.display(),
+        engine.last_delta().epoch
+    );
+    let facts = engine.snapshot().identities();
+    for f in &facts {
+        println!("{f}");
+    }
+    let graph = engine.graph().unwrap();
+    if let Some(name) = &cli.explain {
+        let normalize = |s: &str| s.split_whitespace().collect::<String>();
+        let key = facts
+            .iter()
+            .find(|f| normalize(&f.to_string()) == normalize(name))
+            .ok_or("requested derived fact is absent or unrecognized")?;
+        println!("{}", graph.explain_one(key).ok_or("no finite proof")?);
     }
     if let Some(path) = &cli.export_dot {
-        println!(
-            "--export-dot is not implemented yet; requested path: {}",
-            path.display()
-        );
+        std::fs::write(path, graph_dot(graph.iter()))?;
     }
-    println!("========================================================================");
-    println!("     Dynamic Attack Graphs using Differential Dataflow");
-    println!("                    Scenario File Mode");
-    println!("========================================================================");
-    println!("Scenario: {}", scenario_path.display());
-    println!(
-        "Loaded {} remote vulnerabilities, {} local vulnerabilities, {} network edges, {} firewall rules, {} attacker positions, {} goals",
-        scenario.vulnerabilities.len(),
-        scenario.local_vulnerabilities.len(),
-        scenario.network_access.len(),
-        scenario.firewall_rules.len(),
-        scenario.attacker_positions.len(),
-        scenario.attacker_goals.len()
-    );
-    if let Some(path) = &cli.update {
-        println!("Update: {} ({} changes)", path.display(), updates.len());
+    if let Some(path) = &cli.export_delta {
+        std::fs::write(path, engine.last_delta().justifications.to_dot())?;
     }
-    println!("------------------------------------------------------------------------");
-    println!("DERIVED FACTS");
-    println!("------------------------------------------------------------------------");
-
-    timely::execute_directly(move |worker| {
-        let mut computation_probe = Handle::new();
-
-        let (
-            mut vulnerability_input,
-            mut local_vulnerability_input,
-            mut network_access_input,
-            mut firewall_rules_input,
-            mut attacker_position_input,
-            mut attacker_goal_input,
-        ) = worker.dataflow::<usize, _, _>(|scope| {
-            let (vuln_handle, vulnerability_collection) =
-                scope.new_collection::<VulnerabilityRecord, isize>();
-            let (local_vuln_handle, local_vulnerability_collection) =
-                scope.new_collection::<LocalVulnerabilityRecord, isize>();
-            let (network_handle, network_access_collection) =
-                scope.new_collection::<NetworkAccessRule, isize>();
-            let (firewall_handle, firewall_rules_collection) =
-                scope.new_collection::<FirewallRuleRecord, isize>();
-            let (position_handle, attacker_positions_collection) =
-                scope.new_collection::<AttackerStartingPosition, isize>();
-            let (goal_handle, attacker_goals_collection) =
-                scope.new_collection::<AttackerTargetGoal, isize>();
-
-            let (code_execution_results, machine_ownership_results, goal_reached_results) =
-                build_attack_graph_with_local_vulnerabilities(
-                    &vulnerability_collection,
-                    &local_vulnerability_collection,
-                    &network_access_collection,
-                    &firewall_rules_collection,
-                    &attacker_positions_collection,
-                    &attacker_goals_collection,
-                );
-
-            code_execution_results
-                .inspect(|(data, timestamp, difference)| {
-                    let change_type = if *difference > 0 { "+" } else { "-" };
-                    println!("  [t={}] {} {}", timestamp, change_type, data);
-                })
-                .probe_with(&mut computation_probe);
-
-            machine_ownership_results
-                .inspect(|(data, timestamp, difference)| {
-                    let change_type = if *difference > 0 { "+" } else { "-" };
-                    println!("  [t={}] {} {}", timestamp, change_type, data);
-                })
-                .probe_with(&mut computation_probe);
-
-            goal_reached_results
-                .inspect(|(data, timestamp, difference)| {
-                    let change_type = if *difference > 0 { "+" } else { "-" };
-                    println!(
-                        "  [t={}] {} {} (TARGET COMPROMISED)",
-                        timestamp, change_type, data
-                    );
-                })
-                .probe_with(&mut computation_probe);
-
-            (
-                vuln_handle,
-                local_vuln_handle,
-                network_handle,
-                firewall_handle,
-                position_handle,
-                goal_handle,
-            )
-        });
-
-        let computation_start_time = Instant::now();
-        insert_scenario_facts(
-            &scenario,
-            &mut vulnerability_input,
-            &mut local_vulnerability_input,
-            &mut network_access_input,
-            &mut firewall_rules_input,
-            &mut attacker_position_input,
-            &mut attacker_goal_input,
-        );
-        advance_all_inputs(
-            1,
-            &mut vulnerability_input,
-            &mut local_vulnerability_input,
-            &mut network_access_input,
-            &mut firewall_rules_input,
-            &mut attacker_position_input,
-            &mut attacker_goal_input,
-        );
-
-        while computation_probe.less_than(&1) {
-            worker.step();
-        }
-
-        println!("------------------------------------------------------------------------");
-        println!(
-            "Initial scenario computation completed in {:?}",
-            computation_start_time.elapsed()
-        );
-
-        if !updates.is_empty() {
-            println!("------------------------------------------------------------------------");
-            println!("APPLYING UPDATE FACTS");
-            println!("------------------------------------------------------------------------");
-
-            let update_start_time = Instant::now();
-            apply_updates(
-                &updates,
-                &mut vulnerability_input,
-                &mut local_vulnerability_input,
-                &mut network_access_input,
-                &mut firewall_rules_input,
-                &mut attacker_position_input,
-                &mut attacker_goal_input,
-            );
-            advance_all_inputs(
-                2,
-                &mut vulnerability_input,
-                &mut local_vulnerability_input,
-                &mut network_access_input,
-                &mut firewall_rules_input,
-                &mut attacker_position_input,
-                &mut attacker_goal_input,
-            );
-
-            while computation_probe.less_than(&2) {
-                worker.step();
-            }
-
-            println!("------------------------------------------------------------------------");
-            println!(
-                "Incremental update completed in {:?}",
-                update_start_time.elapsed()
-            );
-        }
-    });
-
     Ok(())
-}
-
-fn insert_scenario_facts(
-    scenario: &InputScenario,
-    vulnerability_input: &mut InputSession<usize, VulnerabilityRecord, isize>,
-    local_vulnerability_input: &mut InputSession<usize, LocalVulnerabilityRecord, isize>,
-    network_access_input: &mut InputSession<usize, NetworkAccessRule, isize>,
-    firewall_rules_input: &mut InputSession<usize, FirewallRuleRecord, isize>,
-    attacker_position_input: &mut InputSession<usize, AttackerStartingPosition, isize>,
-    attacker_goal_input: &mut InputSession<usize, AttackerTargetGoal, isize>,
-) {
-    for vulnerability in &scenario.vulnerabilities {
-        vulnerability_input.insert(vulnerability.clone());
-    }
-    for vulnerability in &scenario.local_vulnerabilities {
-        local_vulnerability_input.insert(vulnerability.clone());
-    }
-    for access in &scenario.network_access {
-        network_access_input.insert(access.clone());
-    }
-    for rule in &scenario.firewall_rules {
-        firewall_rules_input.insert(rule.clone());
-    }
-    for position in &scenario.attacker_positions {
-        attacker_position_input.insert(position.clone());
-    }
-    for goal in &scenario.attacker_goals {
-        attacker_goal_input.insert(goal.clone());
-    }
-}
-
-fn apply_updates(
-    updates: &[InputUpdate],
-    vulnerability_input: &mut InputSession<usize, VulnerabilityRecord, isize>,
-    local_vulnerability_input: &mut InputSession<usize, LocalVulnerabilityRecord, isize>,
-    network_access_input: &mut InputSession<usize, NetworkAccessRule, isize>,
-    firewall_rules_input: &mut InputSession<usize, FirewallRuleRecord, isize>,
-    attacker_position_input: &mut InputSession<usize, AttackerStartingPosition, isize>,
-    attacker_goal_input: &mut InputSession<usize, AttackerTargetGoal, isize>,
-) {
-    for update in updates {
-        match update {
-            InputUpdate::Insert(fact) => apply_fact_insert(
-                fact,
-                vulnerability_input,
-                local_vulnerability_input,
-                network_access_input,
-                firewall_rules_input,
-                attacker_position_input,
-                attacker_goal_input,
-            ),
-            InputUpdate::Remove(fact) => apply_fact_remove(
-                fact,
-                vulnerability_input,
-                local_vulnerability_input,
-                network_access_input,
-                firewall_rules_input,
-                attacker_position_input,
-                attacker_goal_input,
-            ),
-        }
-    }
-}
-
-fn apply_fact_insert(
-    fact: &InputFact,
-    vulnerability_input: &mut InputSession<usize, VulnerabilityRecord, isize>,
-    local_vulnerability_input: &mut InputSession<usize, LocalVulnerabilityRecord, isize>,
-    network_access_input: &mut InputSession<usize, NetworkAccessRule, isize>,
-    firewall_rules_input: &mut InputSession<usize, FirewallRuleRecord, isize>,
-    attacker_position_input: &mut InputSession<usize, AttackerStartingPosition, isize>,
-    attacker_goal_input: &mut InputSession<usize, AttackerTargetGoal, isize>,
-) {
-    match fact {
-        InputFact::VulExists(vulnerability) => vulnerability_input.insert(vulnerability.clone()),
-        InputFact::LocalVulExists(vulnerability) => {
-            local_vulnerability_input.insert(vulnerability.clone())
-        }
-        InputFact::Hacl(access) => network_access_input.insert(access.clone()),
-        InputFact::FirewallDeny(rule) => firewall_rules_input.insert(rule.clone()),
-        InputFact::AttackerLocated(position) => attacker_position_input.insert(position.clone()),
-        InputFact::AttackGoal(goal) => attacker_goal_input.insert(goal.clone()),
-    }
-}
-
-fn apply_fact_remove(
-    fact: &InputFact,
-    vulnerability_input: &mut InputSession<usize, VulnerabilityRecord, isize>,
-    local_vulnerability_input: &mut InputSession<usize, LocalVulnerabilityRecord, isize>,
-    network_access_input: &mut InputSession<usize, NetworkAccessRule, isize>,
-    firewall_rules_input: &mut InputSession<usize, FirewallRuleRecord, isize>,
-    attacker_position_input: &mut InputSession<usize, AttackerStartingPosition, isize>,
-    attacker_goal_input: &mut InputSession<usize, AttackerTargetGoal, isize>,
-) {
-    match fact {
-        InputFact::VulExists(vulnerability) => vulnerability_input.remove(vulnerability.clone()),
-        InputFact::LocalVulExists(vulnerability) => {
-            local_vulnerability_input.remove(vulnerability.clone())
-        }
-        InputFact::Hacl(access) => network_access_input.remove(access.clone()),
-        InputFact::FirewallDeny(rule) => firewall_rules_input.remove(rule.clone()),
-        InputFact::AttackerLocated(position) => attacker_position_input.remove(position.clone()),
-        InputFact::AttackGoal(goal) => attacker_goal_input.remove(goal.clone()),
-    }
-}
-
-fn advance_all_inputs(
-    time: usize,
-    vulnerability_input: &mut InputSession<usize, VulnerabilityRecord, isize>,
-    local_vulnerability_input: &mut InputSession<usize, LocalVulnerabilityRecord, isize>,
-    network_access_input: &mut InputSession<usize, NetworkAccessRule, isize>,
-    firewall_rules_input: &mut InputSession<usize, FirewallRuleRecord, isize>,
-    attacker_position_input: &mut InputSession<usize, AttackerStartingPosition, isize>,
-    attacker_goal_input: &mut InputSession<usize, AttackerTargetGoal, isize>,
-) {
-    vulnerability_input.advance_to(time);
-    local_vulnerability_input.advance_to(time);
-    network_access_input.advance_to(time);
-    firewall_rules_input.advance_to(time);
-    attacker_position_input.advance_to(time);
-    attacker_goal_input.advance_to(time);
-
-    vulnerability_input.flush();
-    local_vulnerability_input.flush();
-    network_access_input.flush();
-    firewall_rules_input.flush();
-    attacker_position_input.flush();
-    attacker_goal_input.flush();
 }
 
 fn run_hardcoded_demo() {
