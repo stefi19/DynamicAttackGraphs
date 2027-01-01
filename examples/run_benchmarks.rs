@@ -12,13 +12,14 @@ enum Mode {
     Factorised,
     Indexed,
     Selective,
+    Worklist,
 }
 impl Mode {
     fn cold(self) -> bool {
-        matches!(self, Self::Fresh | Self::Rebuild)
+        matches!(self, Self::Fresh | Self::Rebuild | Self::Worklist)
     }
     fn provenance(self) -> bool {
-        !matches!(self, Self::Fresh | Self::Live)
+        !matches!(self, Self::Fresh | Self::Live | Self::Worklist)
     }
 }
 #[derive(Parser)]
@@ -55,12 +56,18 @@ enum Subject {
     },
     Compact(CompactEngine),
     Selective(SelectiveEngine),
+    Worklist(WorklistEngine),
 }
 
 impl Subject {
     fn new(mode: Mode, t: &Trace) -> Self {
         let base = &t.base;
         let mut engine = match mode {
+            Mode::Worklist => {
+                let mut engine = WorklistEngine::default();
+                engine.load_snapshot(base.clone());
+                return Self::Worklist(engine);
+            }
             Mode::Selective => {
                 return Self::Selective(SelectiveEngine::new(base.clone(), [t.goal.clone()]))
             }
@@ -75,17 +82,25 @@ impl Subject {
             cold: mode.cold().then(|| base.clone()),
         }
     }
-    fn engine(&self) -> &DifferentialEngine {
+    fn snapshot(&self) -> &DerivedFacts {
+        match self {
+            Self::Worklist(w) => w.snapshot(),
+            _ => self.live().snapshot(),
+        }
+    }
+    fn live(&self) -> &DifferentialEngine {
         match self {
             Self::Dd { engine, .. } => engine,
             Self::Compact(c) => c.membership(),
             Self::Selective(c) => c.membership(),
+            Self::Worklist(_) => unreachable!("no live DD state"),
         }
     }
     fn step(&mut self, ops: &[FactUpdate]) {
         match self {
             Self::Compact(c) => c.commit(ops).unwrap(),
             Self::Selective(c) => c.commit(ops).unwrap(),
+            Self::Worklist(w) => w.apply_updates(ops),
             Self::Dd {
                 engine,
                 cold: Some(b),
@@ -101,6 +116,7 @@ impl Subject {
     fn full(&self) -> BTreeSet<Grounding> {
         match self {
             Self::Compact(c) => c.all(),
+            Self::Worklist(_) => unreachable!("membership only"),
             Self::Selective(_) => unreachable!("slice-only mode"),
             Self::Dd { engine, .. } => engine.graph().unwrap().iter().cloned().collect(),
         }
@@ -109,6 +125,7 @@ impl Subject {
         match self {
             Self::Compact(c) => c.goal_slice(f),
             Self::Selective(c) => c.goal_slice(f).unwrap(),
+            Self::Worklist(_) => unreachable!("membership only"),
             Self::Dd { engine, .. } => engine.graph().unwrap().goal_slice(f),
         }
     }
@@ -148,7 +165,7 @@ fn measure(args: &Args, t: &Trace) -> (u128, Vec<Sample>) {
         let query = (args.every > 0 && (i + 1) % args.every == 0).then(|| {
             let start = Instant::now();
             if !args.engine.provenance() {
-                let ids = std::hint::black_box(subject.engine().snapshot().identities());
+                let ids = std::hint::black_box(subject.snapshot().identities());
                 let ns = start.elapsed().as_nanos();
                 drop(ids);
                 ns
@@ -207,7 +224,7 @@ fn validate(args: &Args, t: &Trace) -> Vec<String> {
             )
             .unwrap();
         let (m, j) = snapshot_oracle(&b);
-        assert_eq!(subject.engine().snapshot(), &m);
+        assert_eq!(subject.snapshot(), &m);
         let before = prev.identities();
         let after = m.identities();
         let dj = GraphDelta::between(&old, &j);
@@ -220,7 +237,7 @@ fn validate(args: &Args, t: &Trace) -> Vec<String> {
         let plus: BTreeSet<_> = after.difference(&before).cloned().collect();
         let minus: BTreeSet<_> = before.difference(&after).cloned().collect();
         if !args.engine.cold() {
-            let change = subject.engine().last_delta();
+            let change = subject.live().last_delta();
             assert_eq!(change.added, plus);
             assert_eq!(change.removed, minus);
             if let Subject::Compact(c) = &subject {

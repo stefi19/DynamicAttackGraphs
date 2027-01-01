@@ -88,3 +88,26 @@ fn live_epochs_are_atomic_and_match_exact_differences() {
     assert_eq!(live.last_delta().epoch, 0);
     assert_eq!(live.last_delta().added, last);
 }
+
+#[test]
+fn fresh_worklist_support_loss_and_atomic_rejection() {
+    let (mut base, trace) = common::golden();
+    let mut traversal = WorklistEngine::default();
+    traversal.load_snapshot(base.clone());
+    for step in trace {
+        traversal.try_apply_updates(&step).unwrap();
+        base.try_apply_updates(&step).unwrap();
+        assert_eq!(traversal.snapshot(), &snapshot_oracle(&base).0);
+    }
+    let before = traversal.snapshot().clone();
+    assert!(traversal
+        .try_apply_updates(&[
+            FactUpdate::RemoveGoal(base.attacker_goals[0].clone()),
+            FactUpdate::RemoveGoal(base.attacker_goals[0].clone())
+        ])
+        .is_err());
+    assert_eq!(traversal.snapshot(), &before);
+    traversal
+        .try_apply_updates(&[FactUpdate::RemoveGoal(base.attacker_goals[0].clone())])
+        .unwrap();
+}

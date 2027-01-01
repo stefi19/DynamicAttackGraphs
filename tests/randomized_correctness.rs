@@ -70,6 +70,11 @@ fn assert_engines_match(seed: u64, update: Option<(usize, &FactUpdate)>, facts: 
 
     let differential_output = differential.current_derived_facts();
     let recompute_output = recompute.current_derived_facts();
+    assert_eq!(
+        dynamic_attack_graphs::evaluate_worklist(facts),
+        recompute_output,
+        "worklist seed {seed}"
+    );
 
     if let Err(diff) = compare_derived_facts(&differential_output, &recompute_output) {
         match update {

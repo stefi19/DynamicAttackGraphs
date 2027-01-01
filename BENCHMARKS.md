@@ -104,3 +104,22 @@ roots thus finds exactly the new closure and discards unreachable cycles.
 This traverses the entire subscribed region every epoch. Dense demand
 can lose to reconstruction. A narrower trigger index would need to track
 potential joins with currently missing rows.
+
+## Indexed membership control
+
+`--engine worklist` recomputes E, X, O and G from the updated snapshot.
+It builds fresh effective adjacency, local privilege and destination/service
+indexes, queues every starting execution and expands each distinct execution
+once. This specializes semi-naive evaluation to one recursive premise.
+A state is queued only from a seed or a valid rule. By induction on shortest
+proof height each reachable state eventually enters the queue. The finite
+state space bounds pushes even on cycles. Rebuilding after each batch drops
+unsupported components. Projection of record IDs is safe for these truth
+outputs only. See [Balbin and Ramamohanarao](https://doi.org/10.1016/0743-1066(87)90004-5)
+and [Motik et al.](https://doi.org/10.1016/j.artint.2018.12.004).
+
+Compare with `live` and `fresh`. The worklist is single-threaded and has
+no channel or DD startup cost. This comparison asks which current API
+is cheaper for a membership workload. It cannot attribute a difference
+solely to maintenance strategy. It cannot support switching to a new engine
+mid-trace without reconstructing the indexes and history owed to consumers.

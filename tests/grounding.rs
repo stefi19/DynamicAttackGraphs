@@ -81,6 +81,7 @@ fn cyclic_first_candidate_and_allow_do_not_hide_a_proof() {
         PrivilegeLevel::Root,
     ));
     let (m, j) = snapshot_oracle(&b);
+    assert_eq!(evaluate_worklist(&b), m);
     assert_eq!(j.iter().filter(|edge| edge.absent().is_some()).count(), 2);
     let g = Fact::from(m.goals_reached.iter().next().unwrap());
     let e = Explainer::new(
@@ -129,6 +130,7 @@ fn all_two_host_graphs_and_starts_have_exactly_the_grounded_heads() {
             }
         }
         let (m, j) = snapshot_oracle(&b);
+        assert_eq!(evaluate_worklist(&b), m);
         assert_eq!(m.identities(), j.iter().map(Grounding::head).collect());
         let mut reached = BTreeSet::new();
         loop {
