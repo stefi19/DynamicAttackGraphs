@@ -92,3 +92,21 @@ changed J. Median update plus delivery across the four traces was 422, 328,
 Ranks vary by seed. The workload is a small grid with one queried goal.
 A wider independent replication and an explicit count of empty slices are
 needed to separate cache benefits from query selectivity. See [protocol](BENCHMARKS.md).
+
+## Manuscript and reproducibility review
+
+Accumulating traces landed in `6f68bd1`. The [current paper](paper/main.pdf)
+and `paper/main.tex` now report the finite application contract, proof and
+slice semantics, factor differences, controls and experimental limitations.
+The separate earlier PDF, site and teaching materials remain historical.
+README and roadmap map the public Rust APIs and implementation revisions.
+The [protocol](BENCHMARKS.md) and [factorisation note](FACTORISATION.md)
+give the assumptions needed to interpret the data.
+
+Final validation on the research branch passed `cargo fmt --check` and
+`cargo test --locked` (67 tests). Twelve existing non-local implementation
+warnings originate in the Abomonation derives. No dependency changes.
+The paper built with pdfLaTeX and BibTeX, with seven cited references.
+Checked all three rendered pages and recomputed summary statistics from
+the CSVs. Independent replication remains open.
+The next steps remain those listed in the [roadmap](RESEARCH_ROADMAP.md).

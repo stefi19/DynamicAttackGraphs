@@ -3,21 +3,32 @@
 **Baseline** · [2164cea](https://github.com/stefi19/DynamicAttackGraphs/tree/2164cea64ea2562cd0a93b6c89dd3860a4a7fe97) · [Implementation status](RESEARCH_PROGRESS.md)
 See [RESEARCH_ANALYSIS.md](RESEARCH_ANALYSIS.md) for the execution trace, reproduced defects, full references (A, M, D, P identifiers) and three local benchmark runs.
 
-M1 · Correctness foundation — validated. See [log](RESEARCH_PROGRESS.md).
+## Implementation status
 
-M2 · Persistent sessions — validated. See [log](RESEARCH_PROGRESS.md).
+The eight implementation milestones below group the original design steps
+that follow. The original plan records hypotheses and possible extensions.
+The [log](RESEARCH_PROGRESS.md) records the actual scope and limitations.
 
-M3 · Explicit justifications — validated. See [log](RESEARCH_PROGRESS.md).
+| Milestone | Implemented and validated | Revision |
+|---|---|---|
+| 1 | Atomic counts, independent grounding, proof regressions | `914d138`, `de1d2f5` |
+| 2 | Persistent DD sessions and signed membership | `5f355e0` |
+| 3 | Explicit application stream and indexes | `151fff9` |
+| 4 | Finite witnesses, slices, adjacent differences and DOT | `d14f73d` |
+| 5 | Matched trace replay and process RSS | `bf6d2d5` |
+| 6 | Factorised remote support and indexed control | `022a288` |
+| 7 | Goal-selective cache with conservative invalidation | `7f118db` |
+| 8 | Indexed semi-naive membership baseline | `bd54b9f` |
+| Replication | Accumulating mixed traces and rotated engine order | `6f68bd1` |
 
-M4 · Derivation queries — validated. See [log](RESEARCH_PROGRESS.md).
+**Next decision.** Extend the [pilot](paper/main.pdf) with independently
+varied join widths, demand and deletion locality. Count operator work and
+separate retained index bytes from whole-process RSS. Prioritize indexed
+DRed before claiming a comparison with recursive maintenance algorithms.
+FBF, recursive counting, SCC shortcuts and switching remain conditional.
+The broader publication gate in step 10 remains open.
 
-M5 · Matched trace benchmarks — validated. See [log](RESEARCH_PROGRESS.md).
-
-M6 · Lossless remote factorisation — validated. See [log](RESEARCH_PROGRESS.md).
-
-M7 · Subscribed goal maintenance — validated. See [log](RESEARCH_PROGRESS.md).
-
-M8 · Indexed semi-naive control — validated. See [log](RESEARCH_PROGRESS.md).
+## Original design plan
 
 ## Decision and first milestone
 

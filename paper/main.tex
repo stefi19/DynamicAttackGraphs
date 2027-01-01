@@ -1,79 +1,9 @@
 \documentclass[conference]{IEEEtran}
-
-% ============================================================================
-% PACKAGES
-% ============================================================================
-\usepackage{cite}
-\usepackage{amsmath,amssymb,amsfonts}
-\usepackage{graphicx}
-\usepackage{textcomp}
-\usepackage{xcolor}
-\usepackage{booktabs}
-\usepackage{float}
-\usepackage{hyperref}
-\usepackage{listings}
-\usepackage{tikz}
-\usetikzlibrary{shapes,arrows,positioning,calc,patterns,decorations.pathmorphing}
+\usepackage{amsmath,amssymb,booktabs,cite}
+\usepackage[hidelinks]{hyperref}
 \renewcommand{\ttdefault}{cmtt}
-
-% ============================================================================
-% CODE LISTING STYLES
-% ============================================================================
-\definecolor{codegreen}{rgb}{0,0.6,0}
-\definecolor{codegray}{rgb}{0.5,0.5,0.5}
-\definecolor{codepurple}{rgb}{0.58,0,0.82}
-\definecolor{backcolour}{rgb}{0.95,0.95,0.92}
-
-\lstdefinestyle{datalog}{
-    backgroundcolor=\color{backcolour},
-    commentstyle=\color{codegreen},
-    keywordstyle=\color{blue}\bfseries,
-    numberstyle=\tiny\color{codegray},
-    stringstyle=\color{codepurple},
-    basicstyle=\ttfamily\footnotesize,
-    breakatwhitespace=false,
-    breaklines=true,
-    captionpos=b,
-    keepspaces=true,
-    numbers=left,
-    numbersep=5pt,
-    showspaces=false,
-    showstringspaces=false,
-    showtabs=false,
-    tabsize=2,
-    frame=single,
-    morekeywords={execCode, netAccess, vulExists, hacl, attackerLocated, attackGoal, ownsMachine, goalReached}
-}
-
-\lstdefinestyle{rust}{
-    backgroundcolor=\color{backcolour},
-    commentstyle=\color{codegreen},
-    keywordstyle=\color{blue}\bfseries,
-    numberstyle=\tiny\color{codegray},
-    stringstyle=\color{codepurple},
-    basicstyle=\ttfamily\footnotesize,
-    breakatwhitespace=false,
-    breaklines=true,
-    captionpos=b,
-    keepspaces=true,
-    numbers=left,
-    numbersep=5pt,
-    showspaces=false,
-    showstringspaces=false,
-    showtabs=false,
-    tabsize=2,
-    frame=single,
-    language=C,
-    morekeywords={let, fn, pub, struct, impl, use, mut, self, iterate, join, semijoin, antijoin, map, filter, concat, distinct, Collection, scope, enter}
-}
-
-% ============================================================================
-% DOCUMENT
-% ============================================================================
 \begin{document}
-
-\title{Incremental Attack Graph Computation\\Using Differential Dataflow}
-
+\title{Maintaining Derivation Graphs for Recursive\\Attack Graph Rules\\\large Research prototype and experimental pilot}
 \author{
 \IEEEauthorblockN{Stefania-Cristina Mozacu}
 \IEEEauthorblockA{
@@ -92,592 +22,142 @@ e.c.lupu@imperial.ac.uk}
 
 \maketitle
 
-% ============================================================================
-% ABSTRACT
-% ============================================================================
 \begin{abstract}
-Attack graphs are fundamental tools for security analysis, modeling how an attacker can chain vulnerabilities to compromise network resources. However, many attack graph workflows recompute the derived graph after each change, making them poorly suited to dynamic environments where vulnerabilities are discovered, patched, and reclassified frequently.
-
-This paper presents a Differential Dataflow-based approach for incremental maintenance of MulVAL-style attack graph rules. The prototype translates a subset of Datalog-style security rules into differential dataflow operators, including recursive lateral movement, firewall negation, local privilege escalation, and goal reachability. It is not intended as a full MulVAL replacement: the current implementation focuses on a research subset of rules and on the maintenance problem rather than complete vulnerability semantics.
-
-The evaluation compares incremental updates against full recomputation after applying the same update. For star topologies with localized changes, incremental updates are substantially faster than recomputation; chain and random-cut experiments show the central performance property: localized updates are faster when work is proportional to the affected region rather than the total network. The results support Differential Dataflow as a practical substrate for research on dynamic attack graph maintenance, while also exposing cases where deep or global changes approach recomputation cost.
+A network update can change the reasons for a conclusion without changing any conclusion. We study this discrepancy in a fixed, recursive logic program with a stratified absence test. A persistent Differential Dataflow computation maintains truth. A separate observer maintains every enabled immediate application. We compare this design with grouped supports, indexed reconstruction and a cache of subscribed dependency slices. Exhaustive grounding after independent recomputation supplies an identity-level oracle. In a synthetic pilot the grouped representation reduced remote storage from 1,024 applications to 64 factor entries in one dense group, while requesting the full answer made expansion a major part of latency. Early chain cuts illustrate why a fresh evaluation remains an important control.
 \end{abstract}
 
 \begin{IEEEkeywords}
-attack graphs, incremental computation, differential dataflow, network security, vulnerability analysis, Datalog
+Datalog, derivation graphs, incremental view maintenance, provenance
 \end{IEEEkeywords}
 
-% ============================================================================
-% INTRODUCTION
-% ============================================================================
-\section{Introduction}
+\section{Question and semantics}
+Suppose two records $v_1,v_2$ on the same host and service independently enable the same privilege. Removing $v_1$ can leave every reachable state and goal unchanged. Nevertheless, an explanation citing $v_1$ is now invalid. A second change can replace $v_2$ by $v_3$ without even changing the number of supports. Which objects should a system maintain so that an explanation query can detect both changes?
 
-Modern enterprise networks are complex ecosystems with thousands of interconnected hosts, each potentially running vulnerable services. Security analysts use \textit{attack graphs} to understand how an attacker could exploit these vulnerabilities to move laterally through the network and reach critical assets~\cite{sheyner2002automated}. An attack graph is a directed graph where nodes represent security states (e.g., ``attacker has root access on host X'') and edges represent exploit actions that transition between states.
+We use a small synthetic fragment inspired by MulVAL~\cite{ou2006mulval}. At completed epoch $t$, positive input occurrence counts define a set $B_t$. An ordered batch fails as a whole if an intermediate count becomes negative. Only net zero crossings reach the dataflow. An Allow has no effect. Table~\ref{tab:rules} describes the program. Identifiers, service and privileges are symbolic, and the circumstances under which a real vulnerability matters are outside the model.
 
-\subsection{Motivation}
-
-Consider a typical enterprise network with the following characteristics:
-\begin{itemize}
-    \item \textbf{Scale}: Hundreds to thousands of hosts
-    \item \textbf{Dynamics}: Vulnerabilities are discovered, reclassified, and patched continuously, so attack graph inputs change over time
-    \item \textbf{Urgency}: Security teams need to assess patch priorities in real-time
-\end{itemize}
-
-Traditional attack graph workflows using tools such as MulVAL~\cite{ou2006mulval} and NetSPA~\cite{ingols2006practical} are commonly run as batch analyses after the network state changes. For a network with $N$ hosts and $E$ network connections, this can require recomputing the relevant derived graph, with work shaped by $E$ and the attack propagation depth $D$. When a single vulnerability is patched, a batch workflow may repeat substantial computation even if most of the graph remains unchanged.
-
-\subsection{Contribution}
-
-This work presents an \textit{incremental} approach to maintaining a subset of MulVAL-style attack graph rules using \textit{Differential Dataflow}~\cite{mcsherry2013differential}. The key insight is that attack graph rules can be expressed as dataflow operators, and differential updates can track how changes propagate through those operators without rebuilding all derived facts.
-
-The contributions are:
-
-\begin{enumerate}
-    \item \textbf{Translation methodology}: The paper demonstrates how a research subset of MulVAL-style Datalog rules can be translated into Differential Dataflow operators, including recursive rules via fixed-point iteration and stratified negation via antijoin.
-    
-    \item \textbf{Incremental maintenance}: The prototype supports insertions and deletions of base facts and updates derived attack graph facts using differential multiplicities. The expected update cost depends on the affected region, characterized by $\Delta E$ affected edges and local iteration depth $\Delta d$, rather than only on total graph size.
-    
-    \item \textbf{Empirical evaluation}: The study compares incremental updates with full recomputation on synthetic and semi-synthetic topologies, showing large speedups for localized changes and near-recomputation cost for worst-case chain-like propagation.
-    
-    \item \textbf{Correctness and explainability support}: The implementation includes recomputation and naive fixpoint baselines for small scenarios, parser support for MulVAL-like fact files, and an initial provenance layer for explaining selected derived facts.
-\end{enumerate}
-
-% ============================================================================
-% BACKGROUND
-% ============================================================================
-\section{Background}
-
-\subsection{Attack Graphs and MulVAL}
-
-MulVAL (Multihost, Multistage Vulnerability Analysis)~\cite{ou2006mulval} is a widely-used framework that models attack graphs using Datalog, a declarative logic programming language. The key relations are:
-
-\begin{itemize}
-    \item \texttt{vulExists(Host, CVE, Service, Priv)}: Host has a vulnerability on a service that grants a privilege level
-    \item \texttt{hacl(Src, Dst, Service)}: Network access control allows traffic from Src to Dst on Service
-    \item \texttt{attackerLocated(Attacker, Host)}: Initial attacker position
-    \item \texttt{execCode(Attacker, Host, Priv)}: Derived---attacker can execute code with privilege Priv on Host
-\end{itemize}
-
-The core inference rule is:
-
-\begin{lstlisting}[style=datalog, caption={MulVAL lateral movement rule}]
-execCode(Attacker, Host, Priv) :-
-    execCode(Attacker, SrcHost, _),
-    hacl(SrcHost, Host, Service),
-    vulExists(Host, _, Service, Priv).
-\end{lstlisting}
-
-This rule states: if an attacker can execute code on \texttt{SrcHost}, and network access exists from \texttt{SrcHost} to \texttt{Host} on \texttt{Service}, and \texttt{Host} has a vulnerability on that service, then the attacker can execute code on \texttt{Host}.
-
-\subsection{The Recomputation Problem}
-
-MulVAL uses XSB Prolog, including tabling, to evaluate these rules. In the
-standard batch workflow considered here, after an input fact changes (e.g., a
-vulnerability is patched), the analysis is re-run rather than maintained through
-Differential Dataflow-style dynamic updates. This matters because:
-
-\begin{enumerate}
-    \item the evaluated workflow does not maintain a live differential dataflow
-    state across base-fact updates;
-    \item changed inputs can affect recursive reachability facts; and
-    \item without an incremental maintenance layer, the post-update result is
-    obtained by re-running the analysis over the updated facts.
-\end{enumerate}
-
-\subsection{Differential Dataflow}
-
-Differential dataflow~\cite{mcsherry2013differential} is a computational model where:
-
-\begin{enumerate}
-    \item Data is represented as \textit{collections} of (record, time, multiplicity) tuples
-    \item Operators (join, filter, map, etc.) transform collections
-    \item Changes propagate \textit{incrementally}---when an input changes, only the affected outputs are updated
-    \item Fixed-point iteration is supported via the \texttt{iterate} operator
-\end{enumerate}
-
-The key abstraction is the \textit{difference}: when a record is added, it has multiplicity $+1$; when removed, $-1$. Operators propagate these differences through the dataflow graph. For idempotent queries (like Datalog), the steady-state output contains only records with positive multiplicity.
-
-\begin{figure}[t]
+\begin{table}[t]
 \centering
-\begin{tikzpicture}[
-    node distance=0.8cm and 1.2cm,
-    box/.style={rectangle, draw, rounded corners, minimum width=1.8cm, minimum height=0.6cm, align=center, fill=blue!10},
-    input/.style={rectangle, draw, rounded corners, minimum width=1.8cm, minimum height=0.6cm, align=center, fill=green!20},
-    output/.style={rectangle, draw, rounded corners, minimum width=1.8cm, minimum height=0.6cm, align=center, fill=red!20},
-    arrow/.style={->, thick, >=stealth}
-]
-    % Inputs
-    \node[input] (vuln) {Vulnerabilities};
-    \node[input, right=of vuln] (net) {Network\\Access};
-    \node[input, right=of net] (att) {Attacker\\Position};
-    
-    % Processing
-    \node[box, below=1cm of net] (join1) {Join};
-    \node[box, below=of join1] (filter) {Semijoin};
-    \node[box, below=of filter] (iterate) {Iterate\\(fixed-point)};
-    
-    % Output
-    \node[output, below=of iterate] (exec) {execCode};
-    
-    % Arrows
-    \draw[arrow] (vuln) -- (join1);
-    \draw[arrow] (net) -- (join1);
-    \draw[arrow] (att) -- (filter);
-    \draw[arrow] (join1) -- (filter);
-    \draw[arrow] (filter) -- (iterate);
-    \draw[arrow] (iterate) -- (exec);
-    
-    % Feedback loop
-    \draw[arrow] (iterate.east) -- ++(0.5,0) |- (filter.east);
-    
-\end{tikzpicture}
-\caption{Differential dataflow graph for attack graph computation. Changes to inputs propagate through the operators, updating only affected outputs.}
-\label{fig:dataflow}
-\end{figure}
+\caption{Rules and retained body information. $a$ denotes actor, $h$ host, $s$ service and $p$ privilege.}
+\label{tab:rules}
+\small
+\begin{tabular}{@{}lp{0.70\columnwidth}@{}}
+\toprule
+Head & Body \\
+\midrule
+$E(u,h,s)$ & Route $(u,h,s)$ and absence of matching deny.\\
+$X(a,h,p)$ & Initial position $(a,h,p)$.\\
+$X(a,h,p)$ & $X(a,u,q)$, $E(u,h,s)$, record $(h,i,s,p)$.\\
+$X(a,h,p)$ & $X(a,h,q)$ with $q\ne\mathrm{Root}$ and local record $(h,i,p)$.\\
+$O(a,h)$ & $X(a,h,\mathrm{Root})$.\\
+$G(a,h)$ & Requested goal $(a,h)$ and $O(a,h)$.\\
+\bottomrule
+\end{tabular}
+\end{table}
 
-% ============================================================================
-% SYSTEM DESIGN
-% ============================================================================
-\section{System Design}
+Compute effective access $E$ first. The least positive fixed point gives execution $X$, followed by ownership $O$ and goal success $G$. Write $M_t$ for these four relations and $J_t$ for every enabled immediate application. Each key encodes its rule and complete positive body, including identifiers $i$ and source privileges $q$. The access key determines its negative guard. Duplicate occurrences of a base tuple share a logical leaf. This finite graph represents potentially cyclic support. Enumerating all proof trees, computing minimal causes and assigning semiring annotations are separate tasks~\cite{bourgaux2022}.
 
-\subsection{Architecture Overview}
+\section{Maintaining and querying applications}
+Incremental view maintenance and recursive materialisation algorithms address how truth changes under updates~\cite{gupta1993maintaining,motik2019}. Overdeletion followed by rederivation, backward checks for surviving support and recursive counting have distinct work profiles. In particular, counting immediate incoming edges as independent evidence is unsound on a cycle after its only seed disappears. We delegate recursive truth to Differential Dataflow~\cite{mcsherry2013differential}. Each round joins execution with effective routes and vulnerability records or local records. The union with prior states is thresholded to set membership. Neither the application graph nor any of its counts feeds back into truth.
 
-The system consists of three components:
+The explicit observer joins the resulting set-valued relations again, retaining complete tuples. The nonrecursive access and goal bodies can be recovered uniquely from their heads. A worker retains six input sessions. For each batch it advances and flushes every input and waits for a shared Timely frontier~\cite{murray2013naiad} across all enabled outputs. Signed weights are summed per structural key before publication. Thus transient cancellations cannot escape as changes. Every emitted application satisfies its body by construction. Conversely, every matching combination is present in the corresponding join, irrespective of how many other combinations produce its head. One in-flight command and exclusive mutation serialize publication. Crash recovery and concurrent snapshots are outside this prototype.
 
-\begin{enumerate}
-    \item \textbf{Input handles}: Mutable collections for vulnerabilities, network topology, firewall rules, and attacker state
-    \item \textbf{Dataflow graph}: Compiled Datalog rules as differential operators (Figure~\ref{fig:dataflow})
-    \item \textbf{Output probes}: Allow querying the current attack graph state
-\end{enumerate}
+A reverse traversal from a root follows all incoming applications with visited heads. This yields a complete dependency slice. Applying the inverse of the latest signed change during lookup recovers the preceding slice. A set difference of these two traversals can contain globally unchanged edges. For instance, losing a goal's ownership link removes the surviving seed from its slice. To obtain a finite witness, enqueue applications with no derived premises, then settle a head on the first enabled application and notify waiting applications. A selected premise was settled earlier, ruling out cycles. Induction on finite derivation height proves that every true head is eventually eligible.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{figures/graph_initial.png}
-\caption{Attack graph before vulnerability patch. Red edges indicate the active attack path in the generated visualization.}
-\label{fig:graph_initial}
-\end{figure}
+\section{Storage and demand}
+For $k=(h,s)$, let $P_k$ contain pairs $(x,e)$ with matching execution host and route source whose route ends at $k$. Let $V_k$ contain the complete corresponding vulnerability records. The remote component is the disjoint union of $P_k\times V_k$ over keys. Each triple determines its key and each product pair satisfies all joins. This is a fixed-rule use of factorised representation~\cite{olteanu2012}. A new predicate relating the source to the record identifier could invalidate independence.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{figures/graph_final.png}
-\caption{Attack graph after removing the vulnerable entry point. The visualization is generated from the prototype's Graphviz export.}
-\label{fig:graph_final}
-\end{figure}
+The grouped observer consumes normalized input and truth deltas. Remove old tuples before adding new ones, probing the opposite index for each change. Each pair is seen once on its first removal or last insertion. With superscripts $+,-,0$ denoting new-only, old-only and common sets within a bucket, the signed output is
+\begin{align*}
+J^+ &= (P^+\times V_{\rm new}) \uplus (P^0\times V^+),\\
+J^- &= (P^-\times V_{\rm old}) \uplus (P^0\times V^-).
+\end{align*}
+The first term includes changes on both sides. The second includes only unchanged pairs. We store the factors and their last changes, expanding on request. The other rules remain explicit. Factor slots scale with $\sum_k (|P_k|+|V_k|)$, excluding indexes and history. This may exceed the number of outputs for sparse groups. Delivering $r$ applications takes at least $\Omega(r)$ work. Recursive rounds, join fan-out, arrangement maintenance and string copies preclude a general time bound in changed hosts alone.
 
-\subsection{Rule Translation}
+The indexed control reconstructs the remote and local joins on demand. A selective variant caches their results for reachable heads of subscribed roots. Each epoch traverses that union afresh, reusing clean buckets. A record, seed or effective edge change invalidates execution buckets at the affected host, and any execution change invalidates all execution buckets. The three unique-body rules need only their own membership transitions. This covers new matches even in previously empty buckets. Unvisited components are discarded, including disconnected cycles.
 
-Each Datalog rule is translated into a composition of differential dataflow operators:
 
-\begin{itemize}
-    \item \textbf{Conjunction} ($\land$) $\rightarrow$ \texttt{join}
-    \item \textbf{Projection} $\rightarrow$ \texttt{map}
-    \item \textbf{Selection} $\rightarrow$ \texttt{filter}
-    \item \textbf{Recursion} $\rightarrow$ \texttt{iterate}
-    \item \textbf{Negation} $\rightarrow$ \texttt{antijoin}
-    \item \textbf{Deduplication} $\rightarrow$ \texttt{distinct}
-\end{itemize}
-
-\subsubsection{Handling Recursion}
-
-The \texttt{execCode} relation is recursive: an attacker can reach host B from host A, then host C from host B, and so on. This is implemented using differential dataflow's \texttt{iterate} operator:
-
-\begin{lstlisting}[style=rust, caption={Recursive reachability in differential dataflow}]
-let reachable = attacker_positions.iterate(|inner| {
-    let network = network_access.enter(&inner.scope());
-    let vulns = vulnerabilities.enter(&inner.scope());
-    
-    inner
-        .map(|(att, host)| (host, att))
-        .join(&network)  // (host, (att, (dst, svc)))
-        .map(|(_, (att, (dst, svc)))| ((dst, svc), att))
-        .semijoin(&vulns)  // keep if vulnerable
-        .map(|((dst, _), att)| (att, dst))
-        .concat(inner)
-        .distinct()
-});
-\end{lstlisting}
-
-The \texttt{iterate} operator continues until no new records are produced---the fixed point.
-
-\subsubsection{Handling Negation with Antijoin}
-
-Firewall rules introduce negation: traffic is allowed unless explicitly blocked. This is implemented using the \textit{antijoin} operator:
-
-\begin{equation}
-\text{effectiveAccess} = \text{netAccess} \bowtie_{\bar{\exists}} \text{firewallBlock}
-\end{equation}
-
-The antijoin $A \bowtie_{\bar{\exists}} B$ returns tuples from $A$ that have no matching tuple in $B$. When a firewall rule is added, the antijoin removes the corresponding access tuples; when removed, it restores them.
-
-\subsection{Incremental Updates}
-
-When an input fact changes (e.g., a vulnerability is removed), the system:
-
-\begin{enumerate}
-    \item Inserts a difference tuple with multiplicity $-1$
-    \item Propagates this difference through all dependent operators
-    \item For joins, produces negative outputs for matching tuples
-    \item For iterations, continues until the fixed point stabilizes
-    \item Outputs only the changes (not the entire new state)
-\end{enumerate}
-
-The key insight is that unaffected parts of the graph produce no differences---they incur zero computational cost.
-
-% ============================================================================
-% EVALUATION
-% ============================================================================
 \section{Evaluation}
+\subsection{Validation}
+An independent evaluator repeatedly scans the rules until no fact is added, then enumerates every matching body from scratch. Equality checks use structural keys and both signs of set differences. The evaluators share schema and key definitions, so a separate seven-snapshot fixture specifies the expected applications directly. The fixture loses one reason, replaces another, introduces a self-loop, blocks and restores access, and removes the last seed. Tests include 256 tiny configurations, 100 randomized scenarios, and a live trace with 1,000 additional commits. These checks complement the arguments above. They cannot establish correctness of all possible software executions.
 
-This section evaluates four research questions:
+\subsection{Method}
+Measurements use locked release builds with rustc 1.92.0 on macOS 26.6.2 arm64. Each engine runs in a separate process. Initial load is timed separately. Update time includes applying a batch through readiness, including worker replacement for a fresh DD run. Delivery creates an owned ordered answer. We exclude file I/O, process RSS sampling and an independent validation replay from the timed regions. Validation compares every replayed answer with exhaustive recomputation. RSS includes runtime, allocator, inputs and trace storage. Sampling before delivery can perturb subsequent timings.
 
-\begin{enumerate}
-    \item[\textbf{RQ1}] Can MulVAL-style attack graph rules be expressed using Differential Dataflow operators?
-    \item[\textbf{RQ2}] How much faster are incremental updates than full recomputation?
-    \item[\textbf{RQ3}] How does topology affect incremental update performance?
-    \item[\textbf{RQ4}] Can provenance explain changed attack paths?
-\end{enumerate}
+The first pilots use seed 7 and two replays of ten alternating cut and restoration epochs per configuration. An epoch pair shares the same input operations across engines. A fixed process order and within-trace dependence limit interpretation. We report descriptive summaries rather than significance tests.
 
-\subsection{Experimental Setup}
-
-\begin{itemize}
-    \item \textbf{Hardware}: Apple M-series processor, 16GB RAM
-    \item \textbf{Software}: Rust 1.75, differential-dataflow 0.12
-    \item \textbf{Execution}: Single-threaded, release mode with optimizations
-    \item \textbf{Metric}: Wall-clock time (median of 5 runs)
-\end{itemize}
-
-\subsection{Correctness Methodology}
-
-The evaluation separates performance measurement from correctness checking. For
-each small update scenario, the implementation computes the initial result using
-Differential Dataflow, applies the update incrementally, and then recomputes the
-same scenario from scratch using the updated base facts. The incremental output
-sets are required to match the full recomputation output sets exactly. This
-comparison is the main correctness baseline for update maintenance because both
-paths should represent the same post-update database state.
-
-For small graphs, the same facts are also evaluated using a separate naive
-fixpoint implementation based on hash sets. This evaluator repeatedly derives
-\texttt{execCode}, \texttt{ownsMachine}, and \texttt{goalReached} facts until a
-fixed point is reached. It is intentionally simple and slow, and is used as an
-oracle for small scenarios rather than as a performance baseline.
-
-The tests also cover stratified negation through firewall deny rules. In these
-scenarios, adding a deny fact removes the corresponding
-\texttt{effectiveAccess} fact and retracts dependent compromises, while removing
-or avoiding the deny fact allows the path to be rederived. This checks that the
-antijoin encoding used for firewall rules behaves consistently under
-incremental updates and recomputation.
-
-\subsection{Network Topologies}
-
-Two synthetic topologies were evaluated to represent extremes of attack graph structure:
-
-\subsubsection{Star Topology}
-A central hub connected to $N$ leaf nodes. The attacker starts at the hub and can reach any leaf in one hop. This represents a data center with a management server connected to many hosts.
-
-\begin{itemize}
-    \item \textbf{Iteration depth}: $O(1)$---converges in constant iterations
-    \item \textbf{Change tested}: Patch vulnerability on one leaf
-    \item \textbf{Expected behavior}: Only one attack path affected
-\end{itemize}
-
-\subsubsection{Chain Topology}
-A linear chain: node$_0 \rightarrow$ node$_1 \rightarrow \cdots \rightarrow$ node$_{N-1}$. The attacker starts at node$_0$ and the goal is node$_{N-1}$. This represents a worst-case scenario for incremental computation.
-
-\begin{itemize}
-    \item \textbf{Iteration depth}: $O(N)$---requires $N$ iterations to converge
-    \item \textbf{Change tested}: Patch vulnerability at position $k$
-    \item \textbf{Expected behavior}: All nodes $k+1$ to $N-1$ lose their attack paths
-\end{itemize}
-
-\subsection{RQ1: Expressing MulVAL-style Rules}
-
-The implemented rule subset can be expressed using Differential Dataflow
-operators without changing the declarative meaning of the rules. Base facts such
-as vulnerabilities, network access, firewall denies, attacker positions, and
-goals are represented as input collections. Derived facts are computed with
-joins, maps, antijoins, fixed-point iteration, and distinct consolidation.
-
-This demonstrates that the core shape of a MulVAL-style attack graph
-calculation can be encoded in Differential Dataflow. The claim is limited to the
-implemented subset: remote exploitation through network access, local privilege
-escalation, ownership through root execution, goal reachability, and firewall
-deny rules as stratified negation.
-
-\subsection{RQ2: Incremental vs. Full Recomputation}
-
-\begin{table}[H]
+\begin{table}[t]
 \centering
-\caption{Star Network Benchmark Results}
-\label{tab:star}
-\begin{tabular}{@{}rrrr@{}}
+\caption{Median membership update plus delivery in $\mu$s. Worklist rebuilds its indexes. Cuts and restorations are split on the chain.}
+\label{tab:truth}
+\begin{tabular}{@{}lrrr@{}}
 \toprule
-\textbf{Nodes} & \textbf{Initial (ms)} & \textbf{Incremental ($\mu$s)} & \textbf{Initial Speedup} \\
+Trace & Worklist & Live DD & Fresh DD\\
 \midrule
-51    & 1.58 & 501  & 3.2$\times$ \\
-101   & 1.96 & 413  & 4.7$\times$ \\
-201   & 1.97 & 349  & 5.6$\times$ \\
-501   & 3.48 & 282  & 12.4$\times$ \\
-1001  & 4.11 & 161  & \textbf{25.6$\times$} \\
+Chain 24, cut & 38 & 1,615 & 875\\
+Chain 24, restore & 53 & 1,619 & 2,236\\
+Star 32 leaves & 73 & 242 & 1,089\\
+Star 1,024 leaves & 2,303 & 1,147 & 12,317\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Table~\ref{tab:star} presents historical star-topology timings retained for
-context. The speedup column compares initial computation time with incremental
-update time; paper-quality update claims should use the recomputation-after-update
-baseline, where a fresh dataflow is rebuilt from the updated facts. Initial
-computation time ranges from 1.58 ms (51 nodes) to 4.11 ms (1001 nodes).
-Incremental update times range from 501 $\mu$s to 161 $\mu$s.
+\subsection{Truth and support costs}
+Table~\ref{tab:truth} compares the same membership answer. A fresh indexed semi-naive traversal queues each distinct execution once and looks up outgoing routes and privilege transitions. It avoids dataflow startup and communication. The early cut makes most downstream states unreachable, so fresh evaluation can stop early. On a large shallow star, however, live DD can retain almost all work. The observed ordering depends on baseline, size and direction of change.
 
-\begin{figure}[t]
+For a separate slice-delivery pilot, the median paired ratio of fresh explicit DD time to persistent explicit DD time was 3.55 on the 32-leaf star and 0.90 on the chain. Live execution was slower on 10 of 20 chain epochs. These ratios include delivery and exclude initial setup.
+
+In the product fixture, $n$ source executions reach one destination with $n$ matching records. A patch removes $n$ applications with no membership change. At $n=32$ the initial group stores 64 factor entries against 1,024 explicit applications. Median process RSS was 10.37 versus 12.28 decimal MB respectively. At $n=2$ both representations initially have four entries. Table~\ref{tab:product} shows how full expansion can consume the majority of time. The observer designs also differ in index structure and placement relative to DD, preventing attribution of the entire difference to compression.
+
+\begin{table}[t]
 \centering
-\includegraphics[width=\linewidth]{figures/star_speedup.png}
-\caption{Speedup for localized updates in star topologies, using full recomputation after the same update as the baseline.}
-\label{fig:star_speedup}
-\end{figure}
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{figures/incremental_vs_recompute.png}
-\caption{Incremental update time compared with full recomputation after the same update.}
-\label{fig:incremental_vs_recompute}
-\end{figure}
-
-\subsection{RQ3: Scalability}
-
-Figure~\ref{fig:star_speedup} visualizes the recomputation-baseline speedup for
-localized star updates, while Figure~\ref{fig:incremental_vs_recompute}
-compares incremental update time with full recomputation after the same update.
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{figures/enterprise_update_patterns.png}
-\caption{Speedup across layered enterprise update patterns.}
-\label{fig:enterprise_patterns}
-\end{figure}
-
-\subsection{RQ3: Position-Dependent Updates}
-
-To analyze the effect of change location, a ``random cut'' experiment was performed on chain topologies:
-
-\begin{enumerate}
-    \item Generate a chain of $N$ nodes
-    \item Randomly select position $k \in [0, N-1]$
-    \item Remove the vulnerability at node$_k$
-    \item Measure update time
-    \item Restore the vulnerability and repeat
-\end{enumerate}
-
-This process was repeated for 100 iterations per chain size.
-
-\begin{table}[H]
-\centering
-\caption{Random Cut Benchmark (Chain Topology, 100 iterations)}
-\label{tab:random}
-\begin{tabular}{@{}rrrrrr@{}}
+\caption{Product width 32, medians in $\mu$s. The last column takes the median of per-epoch sums.}
+\label{tab:product}
+\begin{tabular}{@{}lrrr@{}}
 \toprule
-\textbf{Nodes} & \textbf{Avg ($\mu$s)} & \textbf{Min ($\mu$s)} & \textbf{Max ($\mu$s)} & \textbf{Speedup} \\
+Mode & Update & Delivery & Combined\\
 \midrule
-50   & 905   & 46   & 1877  & 2.3$\times$ \\
-100  & 1707  & 110  & 3799  & 2.1$\times$ \\
-200  & 3468  & 182  & 7062  & 2.0$\times$ \\
-500  & 9289  & 65   & 19171 & 1.9$\times$ \\
+Fresh explicit & 5,462 & 295 & 5,763\\
+Live explicit & 441 & 293 & 733\\
+Grouped & 205 & 307 & 519\\
+Indexed & 192 & 324 & 527\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Table~\ref{tab:random} shows the minimum, maximum, and average update times.
-The update cost decreases as the cut position moves towards the end of the
-chain because fewer downstream facts depend on the removed vulnerability.
+\subsection{Query demand}
+We compared full maintenance, grouped supports, indexed joins and a subscribed slice. With a request every epoch, mean update plus delivery on a 64-leaf star was 318 $\mu$s for the subscribed cache against 335 $\mu$s for indexed reconstruction. At product width 16 the corresponding means were 817 and 557 $\mu$s. Requesting the product slice every fifth epoch yielded 559 and 299 $\mu$s per epoch, including epochs with no delivery. The cache pays maintenance costs even during idle periods.
 
-\subsection{RQ4: Provenance}
 
-The prototype includes a lightweight provenance layer that reconstructs one
-valid explanation tree for selected derived facts after computation. For
-example, a \texttt{goalReached(eve, admin01)} fact can be explained through the
-corresponding \texttt{ownsMachine} fact, the root-level \texttt{execCode} fact,
-the effective network access facts, and the vulnerability facts that support the
-path, including local privilege escalation facts when they are part of the
-selected proof. This provenance is currently reconstructed from the final base
-and derived fact sets rather than maintained inside Differential Dataflow
-itself.
+\subsection{Accumulating changes}
+To reduce dependence on restoration pairs, we replayed four 100-epoch streams on a $4\times4$ grid, with seeds 101 through 104 and cyclic rotation of process order. Each epoch toggles one to eight randomly chosen input keys across six relations with replacement. The requested slice is delivered even when the goal is false. Of 400 distinct batch positions, 55 left all derived memberships unchanged. Two of these changed the global application set. This observation establishes the discrepancy for these traces. Its frequency depends on how the generator creates alternatives.
 
-The current implementation therefore supports RQ4 for selected changed paths:
-it can explain why a goal is reachable after an update, or why an alternative
-path still supports the same goal. It does not yet enumerate all proofs or all
-minimal attack paths.
-
-\begin{figure}[t]
+\begin{table}[t]
 \centering
-\includegraphics[width=\linewidth]{figures/explanation_goal.png}
-\caption{Reconstructed provenance tree for a selected \texttt{goalReached} fact.}
-\label{fig:provenance_explanation}
-\end{figure}
-
-% ============================================================================
-% DISCUSSION
-% ============================================================================
-\section{Discussion}
-
-\subsection{Performance Analysis}
-
-The experimental results demonstrate distinct performance characteristics for initial computation versus incremental updates.
-
-\subsubsection{Scalability}
-As shown in the star topology benchmarks, the initial computation time scales linearly with the network size ($O(N)$). In contrast, incremental update times remain nearly constant ($O(1)$) for localized changes. This divergence supports the main performance claim: for localized changes, the incremental cost is largely decoupled from the total network size. Exact recomputation speedups should be regenerated from the benchmark runner before reporting final numeric results.
-
-\subsubsection{Update Complexity}
-The random cut experiments on chain topologies reveal that update time is proportional to the number of affected nodes, rather than the total number of nodes.
-\begin{itemize}
-    \item \textbf{Best Case}: Changes near the end of the attack chain affect few downstream nodes, resulting in microsecond-scale updates.
-    \item \textbf{Worst Case}: Changes near the start of the chain invalidate all downstream paths, approaching the cost of full recomputation.
-    \item \textbf{Average Case}: Random changes typically affect about half the
-    chain; the observed speedup depends on the recomputation-after-update
-    baseline for the current run.
-\end{itemize}
-
-Table~\ref{tab:complexity} summarizes the theoretical complexity.
-
-\begin{table}[H]
-\centering
-\caption{Complexity Comparison}
-\label{tab:complexity}
-\begin{tabular}{@{}lcc@{}}
+\caption{Accumulating updates plus slice delivery in $\mu$s. Per-seed medians and pooled nearest-rank 95th percentile.}
+\label{tab:streams}
+\begin{tabular}{@{}lrrrrr@{}}
 \toprule
-\textbf{Operation} & \textbf{Full Recomputation} & \textbf{Incremental} \\
+Mode & 101 & 102 & 103 & 104 & P95\\
 \midrule
-Initial build & $O(E \times D)$ & $O(E \times D)$ \\
-Single change & $O(E \times D)$ & $O(\Delta E \times \Delta d)$ \\
+Explicit & 516 & 381 & 398 & 436 & 861\\
+Grouped & 376 & 317 & 287 & 332 & 593\\
+Indexed & 338 & 296 & 305 & 401 & 706\\
+Subscribed & 310 & 290 & 308 & 340 & 577\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Here, $E$ represents the number of edges, $D$ the diameter, $\Delta E$ the affected edges, and $\Delta d$ the local iteration depth. For most security operations (e.g., patching a single host), $\Delta E \ll E$, explaining the observed performance gains.
+The mode with the smallest median varies by seed (Table~\ref{tab:streams}). Epochs are correlated within a trace. The independent units for replication are the four generated streams. The implementations support different histories. We compare only current slices here. Indexed reconstruction supports the current epoch, and selective maintenance restricts its cache to subscribed goals. Process memory differences cannot by themselves establish retained index sizes.
 
-\subsection{Applicability}
+\section{Limits and next experiments}
+The pilot covers a single worker, small synthetic networks, a fixed program and a shared machine. We have no evidence of a universal speedup, an optimal representation, or a new general materialisation algorithm. A more discriminating experiment would independently vary predecessor count, record count, subscription overlap and update locality while keeping the derived set fixed. Measure expanded identities, internal join work and retained bytes separately. Compare against indexed overdeletion and rederivation before making claims about other recursive maintenance methods. Any switching policy must pay to restore the requested indexes and history.
 
-The proposed approach is most beneficial when:
+\section{Reproduction}
+The \href{https://github.com/stefi19/DynamicAttackGraphs/tree/6f68bd1}{project repository at revision \texttt{6f68bd1}} contains the implementation and the raw data. The research log gives the measured revision for each pilot. Under \texttt{research/results}, files m5 through m8 cover matched DD execution, product expansion, subscriptions and traversal, respectively. The file \texttt{stream.csv} records the accumulating study. See the benchmark protocol in the repository for precise replay commands. The pilot compares readiness plus delivery, excluding setup. Applications with few updates should also account for initial load and final teardown.
 
-\begin{enumerate}
-    \item \textbf{Changes are localized}: Patching a single vulnerability affects few attack paths.
-    \item \textbf{Topology is shallow}: Star, tree, or mesh networks with low diameter allow for rapid convergence.
-    \item \textbf{Updates are frequent}: Real-time monitoring scenarios where latency is critical.
-\end{enumerate}
-
-Performance is comparable to full recomputation when changes are global (e.g.,
-modifying the attacker's start node) or when the topology is extremely deep
-(long chains). In the benchmarks used here, incremental maintenance was not
-observed to be worse than recomputation, but this should not be interpreted as a
-universal guarantee for every Differential Dataflow execution.
-
-\subsection{Practical Considerations}
-
-The implementation utilizes Rust and the \texttt{timely} dataflow framework. Key engineering decisions include:
-
-\begin{itemize}
-    \item \textbf{Single-threaded execution}: \texttt{execute\_directly} was used for benchmarking consistency. Multi-worker or distributed execution is future work for this prototype.
-    \item \textbf{String-based identifiers}: Host names are strings for clarity. Production systems could use integer IDs for improved performance.
-    \item \textbf{Memory overhead}: Differential dataflow maintains internal state proportional to the collection size. For very large networks, this memory footprint is a consideration.
-\end{itemize}
-
-% ============================================================================
-% LIMITATIONS
-% ============================================================================
-\section{Limitations}
-
-The current system is a research prototype and supports only a subset of
-MulVAL-style attack graph rules. It includes network reachability, remote
-service exploitation, local privilege escalation, firewall deny rules, machine
-ownership, and target goals. It does not implement the full MulVAL rule base,
-host configuration model, credential reasoning, or all forms of prerequisite
-logic used in mature MulVAL deployments.
-
-The evaluated scenarios are synthetic or semi-synthetic. Star, chain,
-random-cut, and layered-enterprise topologies are useful for isolating
-performance behavior, but they do not capture all operational details of real
-enterprise networks. The CVE model is also simplified: vulnerability identifiers
-are treated as facts that grant a specified privilege on a service, rather than
-as rich semantic objects with preconditions, exploit availability, version
-ranges, or environmental constraints.
-
-The provenance layer currently reconstructs selected explanation paths from the
-final base and derived fact sets, separate from Differential Dataflow internals.
-It can explain one valid proof for a fact such as \texttt{goalReached}, but it
-does not enumerate all proofs, all minimal attack paths, or all changed
-explanations after an update. Finally, all
-benchmarks reported here use single-worker execution for measurement stability.
-Distributed Timely/Differential execution is a natural future direction, but it
-is not evaluated in this prototype.
-
-% ============================================================================
-% RELATED WORK
-% ============================================================================
-\section{Related Work}
-
-\subsection{Attack Graph Generation and Representation}
-
-Sheyner et al.~\cite{sheyner2002automated} introduced model-checking approaches to attack graph generation. Ammann et al.~\cite{ammann2002scalable} proposed scalable algorithms based on graph reachability. MulVAL~\cite{ou2006mulval} pioneered the use of Datalog for declarative attack modeling. This paper builds on the MulVAL style of representing security conditions as logical facts and rules, but does not aim to replace the full MulVAL analyzer.
-
-NetSPA~\cite{ingols2006practical} and TVA~\cite{jajodia2005topological} provide efficient attack graph generation and visualization techniques. CARGen-style attack graph representation and generation work is also relevant as inspiration for producing structured scenarios and reusable attack graph artifacts. The present prototype focuses on incremental maintenance of derived facts rather than on rich graph interchange formats or complete scenario-generation pipelines.
-
-\subsection{Incremental Datalog}
-
-Incremental view maintenance for Datalog has been studied extensively~\cite{gupta1993maintaining}. The DRed algorithm~\cite{staudt1995incremental} handles recursive deletions by overdeleting potentially affected facts and then rederiving facts that remain supported. The Backward/Forward algorithm of Motik et al.~\cite{motik2015incremental} reduces overdeletion by using backward chaining to check alternate proofs and forward chaining to propagate consequences. This distinction matters: B/F is not simply a derivation-counting algorithm.
-
-Souffle~\cite{souffle2016} is a high-performance Datalog system and is a useful baseline for compiled Datalog evaluation. The present work differs in its choice of Differential Dataflow as the execution substrate, which provides signed multiplicities and incremental updates through dataflow operators rather than through a direct implementation of DRed or B/F.
-
-\subsection{Dataflow Systems}
-
-Naiad~\cite{murray2013naiad} introduced timely dataflow for iterative computation. Differential Dataflow~\cite{mcsherry2013differential} extended this model with collections of signed differences and efficient incremental maintenance. This paper applies those ideas to a security-analysis prototype for MulVAL-style attack graph rules. The contribution is therefore an implementation and evaluation of this mapping, not a new dataflow system.
-
-% ============================================================================
-% CONCLUSION
-% ============================================================================
 \section{Conclusion}
+The prototype maintains a finite graph of immediate reasons across recursive changes. Separating closure from justification maintenance allows an application to disappear even when its conclusion survives. Grouping and selective caching change when the system pays for joins. Their usefulness depends on the structure and frequency of requested answers.
 
-This paper presented an incremental approach to attack graph maintenance using differential dataflow. By translating Datalog-style security rules into dataflow operators, the system enables automatic change propagation: when a vulnerability is patched, only the affected attack paths are recomputed.
-
-The evaluation demonstrates:
-
-\begin{enumerate}
-    \item \textbf{Localized speedups}: Incremental updates are substantially
-    faster than recomputation when the affected region is small.
-    \item \textbf{Proportional updates}: Update time scales with affected nodes, not total network size.
-    \item \textbf{Worst-case behavior}: Deep chain-like updates approach the cost of full recomputation.
-\end{enumerate}
-
-This approach is a step toward real-time security monitoring for dynamic
-networks. The current results show that sub-millisecond or low-millisecond
-updates are feasible for selected localized synthetic updates, while deeper or
-more global changes remain closer to full recomputation.
-
-\subsection{Future Work}
-
-\begin{itemize}
-    \item \textbf{Parallel execution}: Leverage multiple cores via timely dataflow's distributed execution.
-    \item \textbf{Real-world integration}: Connect to vulnerability scanners (Nessus, OpenVAS) and SIEM systems.
-    \item \textbf{Probabilistic extensions}: Compute attack probabilities incrementally.
-    \item \textbf{Visualization}: Interactive attack graph exploration with real-time updates.
-\end{itemize}
-
-\subsection{Reproducibility}
-
-The implementation is open-source and available at:
-\begin{center}
-\url{https://github.com/stefi19/DynamicAttackGraphs}
-\end{center}
-
-A Docker container is provided for reproducibility:
-\begin{lstlisting}[language=bash, frame=none, numbers=none]
-docker build -t attack-graph .
-docker run --rm attack-graph
-\end{lstlisting}
-
-% ============================================================================
-% REFERENCES
-% ============================================================================
 \bibliographystyle{IEEEtran}
 \bibliography{references}
-
 \end{document}

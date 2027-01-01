@@ -34,33 +34,40 @@ The hardcoded no-argument demonstration uses the earlier direct DD interface.
 
 ---
 
-## 🚀 Quick Start (Docker - Recommended)
-
-**One command to see benchmark results:**
+## Reproduce the research runs
 
 ```bash
-docker build -t attack-graph .
-docker run --rm attack-graph
+cargo fmt --check
+cargo test --locked
+bash scripts/replay_stream.sh
 ```
 
-This runs the benchmark suite and prints timing tables. Older example output may
-include speedups comparing initial computation with incremental update; current
-research reporting should use the full recomputation-after-update columns:
+See the [current paper](paper/main.pdf), [benchmark protocol](BENCHMARKS.md)
+and [raw pilot data](research/results). The original
+`paper/DynamicAttackGraphs.pdf` predates the research branch. The Dockerfile
+is a legacy convenience build with an unpinned dependency resolution and
+does not reproduce the locked experiments.
 
-```
-| Nodes | Initial (ms) | Incremental (us) | Recompute after update (ms) | Recompute speedup |
-|------:|-------------:|-----------------:|----------------------------:|------------------:|
-|  ...  |          ... |              ... |                         ... |               ... |
-```
+The four 100-epoch streams had 55 batches with unchanged derived sets.
+Two of those changed the application graph. On the synthetic 24-node
+chain, fresh DD was faster on early cuts and slower on restoration.
+These results describe the tested workloads and machine.
 
----
+| Rust API | Maintained information | Query contract |
+|---|---|---|
+| `DifferentialEngine::new()` | Live DD truth and all applications | Proof, slice, adjacent changes |
+| `CompactEngine::factorised` | Truth, grouped remote pairs and records, other applications | Slice, expansion, exact application changes through `factors().unwrap().changes()` |
+| `CompactEngine::indexed` | Truth, direct rules and join indexes | Current applications on demand |
+| `SelectiveEngine::new` | Indexed truth and subscribed reverse closures | Current subscribed slices and union changes |
+| `WorklistEngine` | Fresh indexed semi-naive traversal | Membership only |
 
-## 📊 Visual Results
+The [factorisation argument](FACTORISATION.md) specifies when the grouping
+is lossless and how both signs of a change are expanded.
 
-The repository includes generated figures for the current prototype. Exact
-benchmark numbers depend on machine and runtime conditions; regenerate all
-figures and the paper with `./scripts/generate_all_artifacts.sh` before using
-numbers in final research reporting.
+## Visual examples
+
+The earlier demonstration below has simplified rules. Use the scenario CLI
+above for the current six-rule program.
 
 ### Attack Graph Before and After Patch
 
@@ -233,17 +240,24 @@ src/
   schema.rs      - Data type definitions
   rules.rs       - Attack graph inference rules
   engine.rs      - Shared engine data model and comparison helpers
-  engines/       - Full recompute, naive, and Differential wrappers
+  engines/       - Persistent DD, indexed worklist and recomputation controls
+  grounding.rs   - Structural identities and independent scan oracle
+  updates.rs     - Counted batch normalization
+  justifications.rs - Explicit observer and reverse indexes
+  compact.rs     - Grouped and indexed representations
+  selective.rs   - Subscribed slices
+  queries.rs     - Witnesses, slice differences and DOT
+  traces.rs      - Seeded workloads
   metrics.rs     - Affected-region update metrics
   naive.rs       - HashSet fixpoint evaluator for correctness checks
   parser.rs      - MulVAL-like .facts parser
   provenance.rs  - Explanation trees and DOT export
-  benchmarks.rs  - Performance measurement code
+  benchmarks.rs  - Workload generators and legacy controls
   main.rs        - Main demonstration
   lib.rs         - Library exports
 
 examples/
-  run_benchmarks.rs   - Full benchmark suite
+  run_benchmarks.rs   - Matched trace benchmark runner
   graphviz_export.rs  - Visual graph generation
   explain_goal.rs     - Provenance explanation DOT export
   simple_demo.rs      - Minimal working example
@@ -264,7 +278,7 @@ docs/
   one_page_summary.tex - A4 one-page summary
 ```
 
-## Slides and one-page summary (LaTeX)
+## Historical slides and one-page summary (LaTeX)
 
 Beamer slides and a one-page summary are included in `docs/`:
 
@@ -292,7 +306,7 @@ dot -Tpng graph_final.dot -o graph_final.png
 
 ## 📄 Documentation
 
-- [BENCHMARKS.md](BENCHMARKS.md) - Detailed benchmark results and analysis
+- [BENCHMARKS.md](BENCHMARKS.md) - Replay protocol and metrics
 - [docs/PHASE1_CONCEPTUAL_FRAMEWORK.md](docs/PHASE1_CONCEPTUAL_FRAMEWORK.md) - Theory background
 - [docs/PHASE2_ARCHITECTURE.md](docs/PHASE2_ARCHITECTURE.md) - Implementation details
 - [paper/main.tex](paper/main.tex) - LaTeX research paper
@@ -305,24 +319,16 @@ dot -Tpng graph_final.dot -o graph_final.png
 ```prolog
 execCode(Attacker, Host, Priv) :-
     execCode(Attacker, SrcHost, _),
-    netAccess(SrcHost, Host, Service),
+    effectiveAccess(SrcHost, Host, Service),
     vulExists(Host, _, Service, Priv).
 ```
 
-### Differential Dataflow Translation (Rust)
-```rust
-let reachable = initial_positions.iterate(|inner| {
-    inner
-        .join(&network_access)      // Find where attacker can go
-        .semijoin(&vulnerabilities) // Keep only vulnerable targets
-        .concat(inner)              // Add to existing reachable set
-        .distinct()                 // Remove duplicates
-});
-```
-
-When a vulnerability is removed, the `semijoin` propagates the deletion through the dataflow graph, removing all dependent attack paths automatically.
-
----
+In [the truth plan](src/rules.rs), each iteration joins source executions
+to effective access, then joins on destination and service. It unions
+the projected conclusions with local transitions and existing executions,
+and applies set distinctness. [The observer](src/justifications.rs) retains
+all body identities, including source privilege and record identifier.
+When a record disappears, another derivation may still support the head.
 
 ## 📚 References
 
