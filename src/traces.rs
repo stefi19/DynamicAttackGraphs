@@ -9,6 +9,7 @@ pub struct Trace {
     pub goal: Fact,
 }
 
+/// Paired-cut families. The separate stream workload is not reversible in pairs.
 pub const TOPOLOGIES: &[&str] = &[
     "star",
     "chain",
@@ -26,7 +27,7 @@ impl Trace {
         let (network_access, vulnerabilities, attacker_positions, attacker_goals) = match name {
             "star" => generate_star_network(n),
             "chain" | "random" => generate_chain_network(n),
-            "mesh" | "mixed" => generate_mesh_network(n, n),
+            "mesh" | "mixed" | "stream" => generate_mesh_network(n, n),
             "enterprise" => {
                 let e = generate_layered_enterprise_network(EnterpriseScenarioConfig {
                     number_of_web_servers: n,
@@ -65,6 +66,14 @@ impl Trace {
             attacker_goals,
             ..Default::default()
         };
+        if name == "stream" {
+            let batches = stream(&base, steps, &mut rng);
+            return Self {
+                base,
+                batches,
+                goal,
+            };
+        }
         use FactUpdate::*;
         let mut batches = Vec::new();
         // Reversible pairs make cuts comparable with their restorations.
@@ -114,6 +123,56 @@ impl Trace {
             goal,
         }
     }
+}
+
+// Accumulate changes across epochs. Swap each slot after using it, so
+// even a repeated choice in one batch is a legal inverse operation.
+fn stream(base: &BaseFacts, steps: usize, rng: &mut StdRng) -> Vec<Vec<FactUpdate>> {
+    use FactUpdate::*;
+    let mut pool = Vec::new();
+    for e in &base.network_access {
+        let d = FirewallRuleRecord::create_deny_rule(
+            &e.source_host,
+            &e.destination_host,
+            &e.service_name,
+        );
+        pool.push((
+            RemoveNetworkAccess(e.clone()),
+            InsertNetworkAccess(e.clone()),
+        ));
+        pool.push((InsertFirewallDeny(d.clone()), RemoveFirewallDeny(d)));
+    }
+    for v in &base.vulnerabilities {
+        let s = AttackerStartingPosition::new("attacker", &v.host_name, PrivilegeLevel::User);
+        let l = LocalVulnerabilityRecord::new(&v.host_name, "local", PrivilegeLevel::Root);
+        let g = AttackerTargetGoal::new("attacker", &v.host_name);
+        pool.push((
+            RemoveVulnerability(v.clone()),
+            InsertVulnerability(v.clone()),
+        ));
+        pool.push((InsertAttackerPosition(s.clone()), RemoveAttackerPosition(s)));
+        pool.push((
+            InsertLocalVulnerability(l.clone()),
+            RemoveLocalVulnerability(l),
+        ));
+        if !base.attacker_goals.contains(&g) {
+            pool.push((InsertGoal(g.clone()), RemoveGoal(g)));
+        }
+    }
+    (0..steps)
+        .map(|_| {
+            let width = rng.gen_range(1..=8);
+            (0..width)
+                .map(|_| {
+                    let index = rng.gen_range(0..pool.len());
+                    let (next, inverse) = &mut pool[index];
+                    let op = next.clone();
+                    std::mem::swap(next, inverse);
+                    op
+                })
+                .collect()
+        })
+        .collect()
 }
 
 #[cfg(test)]

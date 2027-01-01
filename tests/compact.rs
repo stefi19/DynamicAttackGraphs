@@ -87,3 +87,23 @@ fn both_sides_change_with_actors_privileges_and_empty_groups() {
         ],
     );
 }
+
+#[test]
+fn accumulated_batches_do_not_require_immediate_restoration() {
+    let t = traces::Trace::generate("stream", 3, 100, 19);
+    assert_eq!(t, traces::Trace::generate("stream", 3, 100, 19));
+    assert_ne!(t, traces::Trace::generate("stream", 3, 100, 20));
+    let mut selected = SelectiveEngine::new(t.base.clone(), [t.goal.clone()]);
+    let mut full = DifferentialEngine::new();
+    full.load_snapshot(t.base.clone());
+    for ops in &t.batches {
+        selected.commit(ops).unwrap();
+        full.commit(ops).unwrap();
+        assert_eq!(
+            selected.goal_slice(&t.goal).unwrap(),
+            full.graph().unwrap().goal_slice(&t.goal)
+        );
+        assert_eq!(selected.changes(), &full.diff_goal(&t.goal).unwrap());
+    }
+    check(t.base, t.batches);
+}

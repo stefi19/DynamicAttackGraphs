@@ -123,3 +123,17 @@ no channel or DD startup cost. This comparison asks which current API
 is cheaper for a membership workload. It cannot attribute a difference
 solely to maintenance strategy. It cannot support switching to a new engine
 mid-trace without reconstructing the indexes and history owed to consumers.
+
+## Accumulating stream
+
+`bash scripts/replay_stream.sh` builds the release runner and rotates four
+provenance engines through four process positions on seeds 101–104. Each
+4 × 4 mesh trace has 100 batches of 1–8 operations, sampled with replacement.
+A slot toggles between an insert and its inverse. Operations accumulate
+instead of immediately undoing the previous batch. New start positions,
+goals, local records and denies can interact with edge and remote record
+deletions. The initial queried goal remains requested. A repeat within a
+batch can cancel. One slice is delivered at every epoch. The default output
+directory contains per-engine CSVs, full traces and an SVG. Keep these out
+of version control unless deliberately archiving a run. The script requires
+no external Python libraries.

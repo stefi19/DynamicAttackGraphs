@@ -77,3 +77,18 @@ M7 landed in `7f118db`. `src/engines/worklist.rs::evaluate_worklist` specializes
 [Release pilot](research/results/m8.csv) used M5 settings in order worklist, live, fresh. Median update plus delivery on chain 24 for worklist/live/fresh was 38/1615/875 µs on cuts and 53/1619/2236 µs on restoration. Worklist/live medians on stars changed from 73/242 µs at 32 leaves to 2303/1147 µs at 1,024 leaves. The worklist is a competitive membership baseline. It has no J output or persistent indexes.
 
 Decision after reviewing M0 and M5–M7 in the bibliography. Prioritize a wider paired study before more engines. A nonrecursive support counter would miss unseeded cycles. Indexed DRed is the next control for recursive deletion studies. Measure its overdeletion before adding backward searches (B/F, FBF), split counters (DRedᶜ) or a recursive round trace. None of these algorithms or an adaptive switch is claimed here. Two star sizes and a deterministic head cut cannot validate a switch, particularly when rebuilding provenance and current differences is required. Remaining work includes independent workload replication, operator instrumentation and generalization beyond this fixed program.
+
+## Follow-up · accumulating mixed updates
+
+M8 landed in `bd54b9f`. Immediate cut/restore pairs revisit the same state and
+can hide index drift. `src/traces.rs::stream` generates accumulated toggles.
+`tests/compact.rs` checks accumulated slices, changes and incoming identities.
+67 tests passed. `scripts/replay_stream.sh` ran on the M5 machine with four
+100-epoch traces (seeds 101–104), alternating process order by cyclic rotation.
+All validation replays passed. The [1,600 raw observations](research/results/stream.csv)
+cover four engines on 400 batches. Of 55 batches leaving M unchanged, two
+changed J. Median update plus delivery across the four traces was 422, 328,
+334 and 311 µs for explicit, factorised, indexed and selective respectively.
+Ranks vary by seed. The workload is a small grid with one queried goal.
+A wider independent replication and an explicit count of empty slices are
+needed to separate cache benefits from query selectivity. See [protocol](BENCHMARKS.md).
