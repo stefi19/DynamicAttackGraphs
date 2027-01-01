@@ -1,5 +1,9 @@
 # Matched replay protocol
 
+See the [numerical appendix and plots](research/results/README.md). Run
+`python3 scripts/summarize_pilots.py` to validate the paired CSVs and
+regenerate the appendix without rerunning the benchmarks.
+
 The pre-session CSVs, plots and `legacy_benchmarks` are archived controls.
 Their timers and outputs differ. Use `run_benchmarks` for new experiments.
 

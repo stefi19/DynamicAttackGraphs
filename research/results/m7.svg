@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="740">
+<rect width="100%" height="100%" fill="white"/><g font-family="monospace" fill="#16304a">
+<text x="12" y="24">Median update + requested delivery (µs) · topology size product cadence engine</text>
+<text x="12" y="55">mixed 4 slice 1 Explicit</text><rect x="375" y="42" width="430.0" height="15" fill="#177b7b"/><text x="812.0" y="55">1161.85</text>
+<text x="12" y="83">mixed 4 slice 1 Factorised</text><rect x="375" y="70" width="310.79749693162825" height="15" fill="#177b7b"/><text x="692.7974969316283" y="83">839.77</text>
+<text x="12" y="111">mixed 4 slice 1 Indexed</text><rect x="375" y="98" width="315.6010006420772" height="15" fill="#177b7b"/><text x="697.6010006420772" y="111">852.75</text>
+<text x="12" y="139">mixed 4 slice 1 Selective</text><rect x="375" y="126" width="330.5052226871879" height="15" fill="#177b7b"/><text x="712.5052226871878" y="139">893.02</text>
+<text x="12" y="167">mixed 4 slice 5 Explicit</text><rect x="375" y="154" width="392.96705524102" height="15" fill="#177b7b"/><text x="774.96705524102" y="167">1061.79</text>
+<text x="12" y="195">mixed 4 slice 5 Factorised</text><rect x="375" y="182" width="306.87297629478405" height="15" fill="#177b7b"/><text x="688.872976294784" y="195">829.17</text>
+<text x="12" y="223">mixed 4 slice 5 Indexed</text><rect x="375" y="210" width="319.0170064397076" height="15" fill="#177b7b"/><text x="701.0170064397075" y="223">861.98</text>
+<text x="12" y="251">mixed 4 slice 5 Selective</text><rect x="375" y="238" width="363.5596124814305" height="15" fill="#177b7b"/><text x="745.5596124814306" y="251">982.33</text>
+<text x="12" y="279">product 16 slice 1 Explicit</text><rect x="375" y="266" width="229.35296087115935" height="15" fill="#177b7b"/><text x="611.3529608711593" y="279">619.71</text>
+<text x="12" y="307">product 16 slice 1 Factorised</text><rect x="375" y="294" width="184.35513412184318" height="15" fill="#177b7b"/><text x="566.3551341218432" y="307">498.12</text>
+<text x="12" y="335">product 16 slice 1 Indexed</text><rect x="375" y="322" width="199.0511759653106" height="15" fill="#177b7b"/><text x="581.0511759653106" y="335">537.83</text>
+<text x="12" y="363">product 16 slice 1 Selective</text><rect x="375" y="350" width="301.6531121810485" height="15" fill="#177b7b"/><text x="683.6531121810485" y="363">815.06</text>
+<text x="12" y="391">product 16 slice 5 Explicit</text><rect x="375" y="378" width="135.9725748674102" height="15" fill="#177b7b"/><text x="517.9725748674102" y="391">367.40</text>
+<text x="12" y="419">product 16 slice 5 Factorised</text><rect x="375" y="406" width="92.97179766132405" height="15" fill="#177b7b"/><text x="474.97179766132405" y="419">251.21</text>
+<text x="12" y="447">product 16 slice 5 Indexed</text><rect x="375" y="434" width="90.00324051042557" height="15" fill="#177b7b"/><text x="472.0032405104256" y="447">243.19</text>
+<text x="12" y="475">product 16 slice 5 Selective</text><rect x="375" y="462" width="182.86696951596326" height="15" fill="#177b7b"/><text x="564.8669695159633" y="475">494.10</text>
+<text x="12" y="503">star 64 slice 1 Explicit</text><rect x="375" y="490" width="189.02762309205804" height="15" fill="#177b7b"/><text x="571.0276230920581" y="503">510.75</text>
+<text x="12" y="531">star 64 slice 1 Factorised</text><rect x="375" y="518" width="117.66807619546002" height="15" fill="#177b7b"/><text x="499.66807619546" y="531">317.94</text>
+<text x="12" y="559">star 64 slice 1 Indexed</text><rect x="375" y="546" width="121.27653302394276" height="15" fill="#177b7b"/><text x="503.27653302394276" y="559">327.69</text>
+<text x="12" y="587">star 64 slice 1 Selective</text><rect x="375" y="574" width="110.80571655302646" height="15" fill="#177b7b"/><text x="492.80571655302646" y="587">299.40</text>
+<text x="12" y="615">star 64 slice 5 Explicit</text><rect x="375" y="602" width="138.6093390391564" height="15" fill="#177b7b"/><text x="520.6093390391563" y="615">374.52</text>
+<text x="12" y="643">star 64 slice 5 Factorised</text><rect x="375" y="630" width="104.84584121584983" height="15" fill="#177b7b"/><text x="486.8458412158498" y="643">283.29</text>
+<text x="12" y="671">star 64 slice 5 Indexed</text><rect x="375" y="658" width="109.04812050395316" height="15" fill="#177b7b"/><text x="491.04812050395316" y="671">294.65</text>
+<text x="12" y="699">star 64 slice 5 Selective</text><rect x="375" y="686" width="107.16672662830268" height="15" fill="#177b7b"/><text x="489.1667266283027" y="699">289.56</text>
+</g></svg>

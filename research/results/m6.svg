@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="292">
+<rect width="100%" height="100%" fill="white"/><g font-family="monospace" fill="#16304a">
+<text x="12" y="24">Median update + requested delivery (µs) · topology size product cadence engine</text>
+<text x="12" y="55">product 2 all 1 Explicit</text><rect x="375" y="42" width="21.11780474724891" height="15" fill="#177b7b"/><text x="403.1178047472489" y="55">283.02</text>
+<text x="12" y="83">product 2 all 1 Factorised</text><rect x="375" y="70" width="14.909209474091263" height="15" fill="#177b7b"/><text x="396.90920947409126" y="83">199.81</text>
+<text x="12" y="111">product 2 all 1 Indexed</text><rect x="375" y="98" width="16.410852713850872" height="15" fill="#177b7b"/><text x="398.4108527138509" y="111">219.94</text>
+<text x="12" y="139">product 2 all 1 Rebuild</text><rect x="375" y="126" width="86.68335400162437" height="15" fill="#177b7b"/><text x="468.68335400162437" y="139">1161.73</text>
+<text x="12" y="167">product 32 all 1 Explicit</text><rect x="375" y="154" width="54.68096751027941" height="15" fill="#177b7b"/><text x="436.6809675102794" y="167">732.83</text>
+<text x="12" y="195">product 32 all 1 Factorised</text><rect x="375" y="182" width="38.753587957771266" height="15" fill="#177b7b"/><text x="420.7535879577713" y="195">519.38</text>
+<text x="12" y="223">product 32 all 1 Indexed</text><rect x="375" y="210" width="39.31473618060914" height="15" fill="#177b7b"/><text x="421.31473618060915" y="223">526.90</text>
+<text x="12" y="251">product 32 all 1 Rebuild</text><rect x="375" y="238" width="430.0" height="15" fill="#177b7b"/><text x="812.0" y="251">5762.85</text>
+</g></svg>

@@ -58,7 +58,7 @@ Next, test distributivity (D8, D9) for the remote join. Maintain factors with in
 
 M5 landed in `bf6d2d5`. `EpochDelta::inputs` exposes net logical changes. `src/compact.rs` implements `CompactEngine::factorised` and `indexed` over live DD truth. [Formulation and proof](FACTORISATION.md) cover disjoint differences, actor/privilege partitions and why correlated eligibility breaks the product (D8, D9). 63 tests passed. `tests/compact.rs` compares all incoming identities, changes, slices and snapshots including simultaneous replacements and empty factors.
 
-[Release pilot](research/results/m6.csv) used the M5 machine, seed and repetitions. Product sizes 2 and 32, full delivery each epoch, order rebuild, explicit, factorised, indexed. At 32 the unpatched group has 64 factor slots vs 1,024 remote rows. Median process RSS was 10.37 vs 12.28 decimal MB for factorised vs explicit. Median update was 205 vs 441 µs and delivery 307 vs 293 µs. Indexed took 192 µs for updates and 324 µs for delivery. Expansion consumed much of the time. At 2 the initial group used 4 slots vs 4 rows. Index design and operator placement differ, so timing alone cannot isolate compression. No universal crossover inferred.
+[Release pilot](research/results/m6.csv) used the M5 machine, seed and repetitions. Product sizes 2 and 32, full delivery each epoch, order rebuild, explicit, factorised, indexed. At 32 the unpatched group has 64 factor slots vs 1,024 remote rows. Median process RSS was 10.37 vs 12.28 decimal MB for factorised vs explicit. Median update was 205 vs 441 µs and delivery 307 vs 293 µs. Indexed took 191 µs for updates and 324 µs for delivery. Expansion consumed much of the time. At 2 the initial group used 4 slots vs 4 rows. Index design and operator placement differ, so timing alone cannot isolate compression. No universal crossover inferred.
 
 Next, cache only the union of subscribed reverse closures over the indexed control (M4, P6–P7). Keep false roots subscribed. Use current reachability for eviction and conservative invalidation where source execution changes might open previously empty predecessor groups. Compare infrequent and frequent requests.
 
@@ -110,3 +110,13 @@ The paper built with pdfLaTeX and BibTeX, with seven cited references.
 Checked all three rendered pages and recomputed summary statistics from
 the CSVs. Independent replication remains open.
 The next steps remain those listed in the [roadmap](RESEARCH_ROADMAP.md).
+
+## Numerical appendix
+
+The manuscript update landed in `a5d16a2`. `scripts/summarize_pilots.py`
+checks paired logical counts, cadence, duplicate trial keys and the expected
+engine matrix across all 2,800 raw rows. Two runs produced byte-identical
+[summary tables and SVGs](research/results/README.md). All five SVGs rendered.
+The unrounded indexed update median for product 32 was 191.479 µs. Corrected
+the one-unit double rounding in Table III and this log, then rebuilt the PDF.
+67 tests passed and formatting is clean. The archived runs remain unchanged.

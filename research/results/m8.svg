@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="404">
+<rect width="100%" height="100%" fill="white"/><g font-family="monospace" fill="#16304a">
+<text x="12" y="24">Median update + requested delivery (µs) · topology size product cadence engine</text>
+<text x="12" y="55">chain 24 membership 1 Fresh</text><rect x="375" y="42" width="56.569824087432984" height="15" fill="#177b7b"/><text x="438.569824087433" y="55">1620.40</text>
+<text x="12" y="83">chain 24 membership 1 Live</text><rect x="375" y="70" width="56.50579713021828" height="15" fill="#177b7b"/><text x="438.5057971302183" y="83">1618.56</text>
+<text x="12" y="111">chain 24 membership 1 Worklist</text><rect x="375" y="98" width="1.7040980638182213" height="15" fill="#177b7b"/><text x="383.7040980638182" y="111">48.81</text>
+<text x="12" y="139">mixed 4 membership 1 Fresh</text><rect x="375" y="126" width="46.14737704584627" height="15" fill="#177b7b"/><text x="428.14737704584627" y="139">1321.85</text>
+<text x="12" y="167">mixed 4 membership 1 Live</text><rect x="375" y="154" width="29.150768415635643" height="15" fill="#177b7b"/><text x="411.15076841563564" y="167">835.00</text>
+<text x="12" y="195">mixed 4 membership 1 Worklist</text><rect x="375" y="182" width="1.7746359411640797" height="15" fill="#177b7b"/><text x="383.7746359411641" y="195">50.83</text>
+<text x="12" y="223">star 1024 membership 1 Fresh</text><rect x="375" y="210" width="430.0" height="15" fill="#177b7b"/><text x="812.0" y="223">12317.00</text>
+<text x="12" y="251">star 1024 membership 1 Live</text><rect x="375" y="238" width="40.03723634152945" height="15" fill="#177b7b"/><text x="422.0372363415295" y="251">1146.83</text>
+<text x="12" y="279">star 1024 membership 1 Worklist</text><rect x="375" y="266" width="80.39881425667024" height="15" fill="#177b7b"/><text x="462.3988142566702" y="279">2302.96</text>
+<text x="12" y="307">star 32 membership 1 Fresh</text><rect x="375" y="294" width="38.02400048810589" height="15" fill="#177b7b"/><text x="420.0240004881059" y="307">1089.17</text>
+<text x="12" y="335">star 32 membership 1 Live</text><rect x="375" y="322" width="8.460862160463675" height="15" fill="#177b7b"/><text x="390.46086216046365" y="335">242.35</text>
+<text x="12" y="363">star 32 membership 1 Worklist</text><rect x="375" y="350" width="2.5572380675991746" height="15" fill="#177b7b"/><text x="384.5572380675992" y="363">73.25</text>
+</g></svg>
